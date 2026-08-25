@@ -20,7 +20,8 @@ A single-user iPhone app (Expo) for logging short sets of exercise scattered thr
 - `artifacts/training-tracker/lib/store.tsx` — TrainingProvider context, serialized mutations, and seed movements
 - `artifacts/training-tracker/constants/patterns.ts` — the six fixed movement patterns and their colors
 - `artifacts/training-tracker/lib/csv.ts` — raw CSV export of all set rows
-- Screens: `app/(tabs)/index.tsx` (Log), `today.tsx`, `movements.tsx`, `app/set/[id].tsx` (edit modal)
+- `artifacts/training-tracker/lib/calendar.ts` — date math and reporting semantics (window stats, hourly curve, pattern coverage)
+- Screens: `app/(tabs)/index.tsx` (Log), `trends.tsx`, `settings.tsx`, `app/set/[id].tsx` (edit modal)
 - Source spec: `attached_assets/Pasted--Distributed-Training-Tracker-Build-Prompt-*.txt`
 
 ## Architecture decisions
@@ -29,8 +30,10 @@ A single-user iPhone app (Expo) for logging short sets of exercise scattered thr
 - Every set stores a full ISO datetime; `timestampEdited` is flipped whenever `performedAt` is changed after logging — future notification logic depends on this flag.
 - RIR is required (0–4, 4 = "4 or more").
 - Movements carry exactly one pattern from a fixed list of six; pattern colors are constant everywhere.
+- Appearance preference (system/light/dark) is persisted via SQLite `app_metadata` and applied across the root stack.
+- Reports isolate period data locally (7/28 day sliding windows, hourly 24-hour overlap, and Mon-Sun pattern coverage).
 - Load is either pounds or a named resistance band. Movement defaults only prefill the logger; the chosen load is copied onto each set so later default changes never rewrite history.
-- Resistance-band names are managed on the Movements screen and stored separately from historical set load values.
+- Resistance-band names are managed on the Settings screen and stored separately from historical set load values.
 - Phase 2 Progress series must group by movement and distinct load. Bodyweight, each pounds value, and each named band are separate series.
 
 ## Product

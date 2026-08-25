@@ -49,11 +49,14 @@ export interface DatabaseSnapshot {
   sets: SetEntry[];
   bands: ResistanceBand[];
   lastMovementId: string | null;
+  appearance: 'light' | 'dark' | 'system';
 }
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
 let initializationPromise: Promise<void> | null = null;
 let writeTail: Promise<void> = Promise.resolve();
+
+const APPEARANCE_META_KEY = 'theme_preference';
 
 function database(): Promise<SQLite.SQLiteDatabase> {
   databasePromise ??= SQLite.openDatabaseAsync(DATABASE_NAME);
@@ -278,7 +281,7 @@ async function migrateLegacyStorage(db: SQLite.SQLiteDatabase): Promise<void> {
 }
 
 async function readSnapshot(db: SQLite.SQLiteDatabase): Promise<DatabaseSnapshot> {
-  const [movementRows, setRows, bandRows, lastRow] = await Promise.all([
+  const [movementRows, setRows, bandRows, lastRow, appearanceRow] = await Promise.all([
     db.getAllAsync<MovementRow>('SELECT * FROM movements ORDER BY created_at, rowid'),
     db.getAllAsync<SetRow>('SELECT * FROM sets ORDER BY performed_at, id'),
     db.getAllAsync<BandRow>('SELECT * FROM bands ORDER BY created_at, id'),
@@ -286,7 +289,17 @@ async function readSnapshot(db: SQLite.SQLiteDatabase): Promise<DatabaseSnapshot
       'SELECT value FROM app_metadata WHERE key = ?',
       LAST_MOVEMENT_META_KEY,
     ),
+    db.getFirstAsync<{ value: string }>(
+      'SELECT value FROM app_metadata WHERE key = ?',
+      APPEARANCE_META_KEY,
+    ),
   ]);
+
+  const appearanceValue = appearanceRow?.value;
+  const appearance = (appearanceValue === 'light' || appearanceValue === 'dark')
+    ? appearanceValue
+    : 'system';
+
   return {
     movements: movementRows.map(movementFromRow),
     sets: setRows.map(setFromRow),
@@ -296,6 +309,7 @@ async function readSnapshot(db: SQLite.SQLiteDatabase): Promise<DatabaseSnapshot
       createdAt: row.created_at,
     })),
     lastMovementId: lastRow?.value ?? movementRows[0]?.id ?? null,
+    appearance,
   };
 }
 
@@ -472,5 +486,15 @@ export function persistLastMovement(id: string | null): Promise<void> {
         id,
       );
     }
+  });
+}
+
+export function persistAppearance(theme: 'light' | 'dark' | 'system'): Promise<void> {
+  return enqueueWrite(async (db) => {
+    await db.runAsync(
+      'INSERT OR REPLACE INTO app_metadata (key, value) VALUES (?, ?)',
+      APPEARANCE_META_KEY,
+      theme,
+    );
   });
 }

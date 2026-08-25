@@ -259,7 +259,7 @@ export default function EditSetScreen() {
           </View>
         ) : (
           <Text style={[styles.noBands, { color: colors.mutedForeground }]}>
-            Add a band in Movements first.
+            Add a band in Settings first.
           </Text>
         ))}
 

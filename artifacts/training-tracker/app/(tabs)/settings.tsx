@@ -14,14 +14,17 @@ import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollV
 import { PATTERN_COLORS, PATTERN_LABELS, PATTERNS, type Pattern } from '@/constants/patterns';
 import { useColors } from '@/hooks/useColors';
 import { useTraining } from '@/lib/store';
+import { exportCsv } from '@/lib/csv';
 import { formatLoad, type Load, type Movement, type ResistanceBand } from '@/lib/types';
 
 type DefaultMode = 'none' | 'pounds' | 'band';
 
-export default function MovementsScreen() {
+export default function SettingsScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const {
+    appearance,
+    setAppearance,
     movements,
     sets,
     bands,
@@ -205,6 +208,18 @@ export default function MovementsScreen() {
     }
   };
 
+  const onExport = async () => {
+    if (sets.length === 0) {
+      Alert.alert('Nothing to export', 'Log a set first.');
+      return;
+    }
+    try {
+      await exportCsv(sets, movements);
+    } catch (e) {
+      Alert.alert('Export failed', e instanceof Error ? e.message : 'Unknown error');
+    }
+  };
+
   return (
     <View
       style={[
@@ -216,24 +231,7 @@ export default function MovementsScreen() {
       ]}
     >
       <View style={styles.header}>
-        <Text style={[styles.headerTitle, { color: colors.foreground }]}>Movements</Text>
-        <Pressable
-          onPress={() => setAdding((value) => !value)}
-          hitSlop={8}
-          style={({ pressed }) => [
-            styles.addBtn,
-            {
-              backgroundColor: adding ? colors.secondary : colors.primary,
-              opacity: pressed ? 0.8 : 1,
-            },
-          ]}
-        >
-          <Feather
-            name={adding ? 'x' : 'plus'}
-            size={20}
-            color={adding ? colors.foreground : colors.primaryForeground}
-          />
-        </Pressable>
+        <Text style={[styles.headerTitle, { color: colors.foreground }]}>Settings</Text>
       </View>
 
       <KeyboardAwareScrollViewCompat
@@ -245,6 +243,77 @@ export default function MovementsScreen() {
         bottomOffset={20}
         keyboardShouldPersistTaps="handled"
       >
+        <Text style={[styles.sectionTitle, { color: colors.mutedForeground }]}>
+          APPEARANCE
+        </Text>
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border, padding: 4 }]}>
+          <View style={{ flexDirection: 'row' }}>
+            {(['system', 'light', 'dark'] as const).map((theme) => {
+              const active = appearance === theme;
+              return (
+                <Pressable
+                  key={theme}
+                  onPress={() => setAppearance(theme)}
+                  style={[
+                    styles.themeBtn,
+                    {
+                      backgroundColor: active ? colors.primary : 'transparent',
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.themeBtnText,
+                      { color: active ? colors.primaryForeground : colors.mutedForeground },
+                    ]}
+                  >
+                    {theme.charAt(0).toUpperCase() + theme.slice(1)}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        <Text style={[styles.sectionTitle, { color: colors.mutedForeground }]}>
+          PATTERN LEGEND
+        </Text>
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border, padding: 14 }]}>
+          <View style={styles.patternGrid}>
+            {PATTERNS.map((p) => (
+              <View key={p} style={{ width: '48%', flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                <View style={[styles.dot, { backgroundColor: PATTERN_COLORS[p] }]} />
+                <Text style={{ color: colors.foreground, fontSize: 14, fontFamily: 'Inter_500Medium' }}>
+                  {PATTERN_LABELS[p]}
+                </Text>
+              </View>
+            ))}
+          </View>
+        </View>
+
+        <View style={styles.sectionHeaderRow}>
+          <Text style={[styles.sectionTitle, { color: colors.mutedForeground, marginTop: 0 }]}>
+            MOVEMENTS
+          </Text>
+          <Pressable
+            onPress={() => setAdding((value) => !value)}
+            hitSlop={8}
+            style={({ pressed }) => [
+              styles.addBtn,
+              {
+                backgroundColor: adding ? colors.secondary : colors.primary,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            <Feather
+              name={adding ? 'x' : 'plus'}
+              size={18}
+              color={adding ? colors.foreground : colors.primaryForeground}
+            />
+          </Pressable>
+        </View>
+
         {adding && (
           <View
             style={[styles.card, styles.addCard, { backgroundColor: colors.card, borderColor: colors.border }]}
@@ -266,7 +335,10 @@ export default function MovementsScreen() {
               autoFocus
               returnKeyType="done"
             />
-            <View style={styles.patternGrid}>
+            <Text style={[styles.requiredLabel, { color: colors.mutedForeground }]}>
+              PATTERN · REQUIRED
+            </Text>
+            <View style={styles.addPatternGrid}>
               {PATTERNS.map((value) => {
                 const active = pattern === value;
                 const color = PATTERN_COLORS[value];
@@ -321,85 +393,14 @@ export default function MovementsScreen() {
                 Add movement
               </Text>
             </Pressable>
+            {!saving && (!name.trim() || !pattern) && (
+              <Text style={[styles.disabledReason, { color: colors.mutedForeground }]}>
+                {name.trim() ? 'Choose a pattern to continue.' : 'Enter a movement name to continue.'}
+              </Text>
+            )}
           </View>
         )}
 
-        <View
-          style={[styles.card, styles.bandCard, { backgroundColor: colors.card, borderColor: colors.border }]}
-        >
-          <Text style={[styles.cardTitle, { color: colors.foreground }]}>Resistance bands</Text>
-          <Text style={[styles.cardHelp, { color: colors.mutedForeground }]}>
-            Name each band once, then choose it as a load or movement default.
-          </Text>
-          <View style={styles.bandAddRow}>
-            <TextInput
-              value={newBandName}
-              onChangeText={setNewBandName}
-              placeholder="Band name"
-              placeholderTextColor={colors.mutedForeground}
-              style={[
-                styles.textInput,
-                styles.bandInput,
-                {
-                  color: colors.foreground,
-                  borderColor: colors.border,
-                  backgroundColor: colors.background,
-                },
-              ]}
-              returnKeyType="done"
-              onSubmitEditing={() => void onAddBand()}
-            />
-            <Pressable
-              onPress={() => void onAddBand()}
-              disabled={!newBandName.trim() || saving}
-              style={[
-                styles.squareAdd,
-                {
-                  backgroundColor:
-                    newBandName.trim() && !saving ? colors.primary : colors.secondary,
-                },
-              ]}
-            >
-              <Feather
-                name="plus"
-                size={20}
-                color={
-                  newBandName.trim() && !saving
-                    ? colors.primaryForeground
-                    : colors.mutedForeground
-                }
-              />
-            </Pressable>
-          </View>
-          {bands.length > 0 ? (
-            <View style={styles.bandList}>
-              {bands.map((band) => (
-                <View
-                  key={band.id}
-                  style={[
-                    styles.bandChip,
-                    { backgroundColor: colors.background, borderColor: colors.border },
-                  ]}
-                >
-                  <Text style={[styles.bandChipText, { color: colors.foreground }]}>
-                    {band.name}
-                  </Text>
-                  <Pressable onPress={() => onDeleteBand(band)} hitSlop={6}>
-                    <Feather name="x" size={14} color={colors.mutedForeground} />
-                  </Pressable>
-                </View>
-              ))}
-            </View>
-          ) : (
-            <Text style={[styles.emptyBands, { color: colors.mutedForeground }]}>
-              No bands defined.
-            </Text>
-          )}
-        </View>
-
-        <Text style={[styles.sectionTitle, { color: colors.mutedForeground }]}>
-          MOVEMENT DEFAULTS
-        </Text>
         {movements.map((movement) => {
           const color = PATTERN_COLORS[movement.pattern];
           const count = setCounts.get(movement.id) ?? 0;
@@ -439,14 +440,19 @@ export default function MovementsScreen() {
                 <Pressable
                   onPress={() => onDeleteMovement(movement)}
                   hitSlop={10}
-                  style={styles.deleteBtn}
+                  style={({ pressed }) => [styles.deleteBtn, { opacity: pressed ? 0.7 : 1 }]}
                 >
-                  <Feather name="trash-2" size={18} color={colors.mutedForeground} />
+                  <Feather name="trash-2" size={18} color={count > 0 ? colors.muted : colors.mutedForeground} />
                 </Pressable>
               </View>
 
               {editing && (
                 <View style={[styles.defaultEditor, { borderTopColor: colors.border }]}>
+                  {count > 0 && (
+                    <Text style={{ color: colors.mutedForeground, fontSize: 12, marginBottom: 8, fontStyle: 'italic' }}>
+                      Delete disabled: movement has history.
+                    </Text>
+                  )}
                   <View style={styles.modeRow}>
                     {(['none', 'pounds', 'band'] as const).map((mode) => {
                       const active = defaultMode === mode;
@@ -530,7 +536,7 @@ export default function MovementsScreen() {
                       </View>
                     ) : (
                       <Text style={[styles.emptyBands, { color: colors.mutedForeground }]}>
-                        Add a band above first.
+                        Add a band below first.
                       </Text>
                     ))}
 
@@ -556,6 +562,99 @@ export default function MovementsScreen() {
             </View>
           );
         })}
+
+        <Text style={[styles.sectionTitle, { color: colors.mutedForeground }]}>
+          RESISTANCE BANDS
+        </Text>
+        <View
+          style={[styles.card, styles.bandCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+        >
+          <Text style={[styles.cardHelp, { color: colors.mutedForeground }]}>
+            Name each band once, then choose it as a load or movement default in Settings.
+          </Text>
+          <View style={styles.bandAddRow}>
+            <TextInput
+              value={newBandName}
+              onChangeText={setNewBandName}
+              placeholder="Band name"
+              placeholderTextColor={colors.mutedForeground}
+              style={[
+                styles.textInput,
+                styles.bandInput,
+                {
+                  color: colors.foreground,
+                  borderColor: colors.border,
+                  backgroundColor: colors.background,
+                },
+              ]}
+              returnKeyType="done"
+              onSubmitEditing={() => void onAddBand()}
+            />
+            <Pressable
+              onPress={() => void onAddBand()}
+              disabled={!newBandName.trim() || saving}
+              style={[
+                styles.squareAdd,
+                {
+                  backgroundColor:
+                    newBandName.trim() && !saving ? colors.primary : colors.secondary,
+                },
+              ]}
+            >
+              <Feather
+                name="plus"
+                size={20}
+                color={
+                  newBandName.trim() && !saving
+                    ? colors.primaryForeground
+                    : colors.mutedForeground
+                }
+              />
+            </Pressable>
+          </View>
+          {bands.length > 0 ? (
+            <View style={styles.bandList}>
+              {bands.map((band) => {
+                const isDefault = movements.some(m => m.defaultLoad?.kind === 'band' && m.defaultLoad.band.toLowerCase() === band.name.toLowerCase());
+                return (
+                <View
+                  key={band.id}
+                  style={[
+                    styles.bandChip,
+                    { backgroundColor: colors.background, borderColor: colors.border },
+                    isDefault && { opacity: 0.7 }
+                  ]}
+                >
+                  <Text style={[styles.bandChipText, { color: colors.foreground }]}>
+                    {band.name}
+                  </Text>
+                  <Pressable onPress={() => onDeleteBand(band)} hitSlop={6}>
+                    <Feather name="x" size={14} color={isDefault ? colors.muted : colors.mutedForeground} />
+                  </Pressable>
+                </View>
+              )})}
+            </View>
+          ) : (
+            <Text style={[styles.emptyBands, { color: colors.mutedForeground }]}>
+              No bands defined.
+            </Text>
+          )}
+        </View>
+
+        <View style={{ marginTop: 24, marginBottom: 40 }}>
+          <Pressable
+            onPress={onExport}
+            style={({ pressed }) => [
+              styles.exportBtn,
+              { backgroundColor: colors.card, borderColor: colors.border, opacity: pressed ? 0.7 : 1 },
+            ]}
+          >
+            <Feather name="download" size={18} color={colors.foreground} />
+            <Text style={[styles.exportBtnText, { color: colors.foreground }]}>
+              Export data to CSV
+            </Text>
+          </Pressable>
+        </View>
       </KeyboardAwareScrollViewCompat>
     </View>
   );
@@ -564,7 +663,7 @@ export default function MovementsScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, paddingHorizontal: 20 },
   scroll: { flex: 1 },
-  content: { gap: 10 },
+  content: { gap: 12 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -573,14 +672,39 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
   },
   headerTitle: { fontSize: 28, fontFamily: 'Inter_700Bold' },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 12,
+  },
   addBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },
   card: { borderRadius: 16, borderWidth: 1 },
+  themeBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    alignItems: 'center',
+    borderRadius: 12,
+  },
+  themeBtnText: {
+    fontSize: 14,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  patternGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  dot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
   addCard: { padding: 14, gap: 12 },
   cardTitle: { fontSize: 16, fontFamily: 'Inter_700Bold' },
   cardHelp: { fontSize: 13, lineHeight: 18, fontFamily: 'Inter_400Regular' },
@@ -592,7 +716,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
-  patternGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  addPatternGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  requiredLabel: {
+    fontSize: 11,
+    fontFamily: 'Inter_600SemiBold',
+    letterSpacing: 1.1,
+  },
   patternChip: {
     paddingHorizontal: 12,
     paddingVertical: 8,
@@ -602,6 +731,12 @@ const styles = StyleSheet.create({
   patternChipText: { fontSize: 13, fontFamily: 'Inter_600SemiBold' },
   saveBtn: { height: 46, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   saveBtnText: { fontSize: 15, fontFamily: 'Inter_600SemiBold' },
+  disabledReason: {
+    marginTop: -4,
+    fontSize: 12,
+    fontFamily: 'Inter_400Regular',
+    textAlign: 'center',
+  },
   bandCard: { padding: 14, gap: 10 },
   bandAddRow: { flexDirection: 'row', gap: 8 },
   bandInput: { flex: 1 },
@@ -625,8 +760,8 @@ const styles = StyleSheet.create({
   bandChipText: { fontSize: 13, fontFamily: 'Inter_600SemiBold' },
   emptyBands: { fontSize: 13, fontFamily: 'Inter_400Regular' },
   sectionTitle: {
-    marginTop: 5,
-    marginBottom: 1,
+    marginTop: 12,
+    marginBottom: 2,
     fontSize: 11,
     fontFamily: 'Inter_600SemiBold',
     letterSpacing: 1.3,
@@ -676,4 +811,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   defaultSaveText: { fontSize: 14, fontFamily: 'Inter_700Bold' },
+  exportBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    height: 52,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  exportBtnText: {
+    fontSize: 15,
+    fontFamily: 'Inter_600SemiBold',
+  },
 });

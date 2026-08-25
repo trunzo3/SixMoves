@@ -12,6 +12,7 @@ import {
   initializeDatabase,
   persistBand,
   persistLastMovement,
+  persistAppearance,
   persistMovement,
   persistMovementDefault,
   persistSet,
@@ -54,6 +55,7 @@ interface TrainingState {
   sets: SetEntry[];
   bands: ResistanceBand[];
   lastMovementId: string | null;
+  appearance: 'light' | 'dark' | 'system';
   addMovement: (name: string, pattern: Pattern, defaultLoad?: Load) => Promise<Movement | null>;
   deleteMovement: (id: string) => Promise<boolean>;
   updateMovementDefaultLoad: (id: string, defaultLoad?: Load) => Promise<void>;
@@ -68,6 +70,7 @@ interface TrainingState {
   updateSet: (id: string, patch: SetPatch) => Promise<void>;
   deleteSet: (id: string) => Promise<void>;
   setLastMovementId: (id: string | null) => Promise<void>;
+  setAppearance: (theme: 'light' | 'dark' | 'system') => Promise<void>;
 }
 
 const TrainingContext = createContext<TrainingState | null>(null);
@@ -79,6 +82,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
   const [sets, setSets] = useState<SetEntry[]>([]);
   const [bands, setBands] = useState<ResistanceBand[]>([]);
   const [lastMovementId, setLastMovementIdState] = useState<string | null>(null);
+  const [appearance, setAppearanceState] = useState<'light' | 'dark' | 'system'>('system');
   const movementsRef = useRef<Movement[]>([]);
   const setsRef = useRef<SetEntry[]>([]);
   const bandsRef = useRef<ResistanceBand[]>([]);
@@ -105,6 +109,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
         commitSets(snapshot.sets);
         commitBands(snapshot.bands);
         setLastMovementIdState(snapshot.lastMovementId);
+        setAppearanceState(snapshot.appearance);
         setReady(true);
       })
       .catch((cause: unknown) => {
@@ -120,6 +125,11 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
   const setLastMovementId = useCallback(async (id: string | null): Promise<void> => {
     await persistLastMovement(id);
     setLastMovementIdState(id);
+  }, []);
+
+  const setAppearance = useCallback(async (theme: 'light' | 'dark' | 'system'): Promise<void> => {
+    await persistAppearance(theme);
+    setAppearanceState(theme);
   }, []);
 
   const addMovement = useCallback(
@@ -241,6 +251,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       sets,
       bands,
       lastMovementId,
+      appearance,
       addMovement,
       deleteMovement,
       updateMovementDefaultLoad,
@@ -250,6 +261,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       updateSet,
       deleteSet,
       setLastMovementId,
+      setAppearance,
     }),
     [
       ready,
@@ -258,6 +270,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       sets,
       bands,
       lastMovementId,
+      appearance,
       addMovement,
       deleteMovement,
       updateMovementDefaultLoad,
@@ -267,6 +280,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       updateSet,
       deleteSet,
       setLastMovementId,
+      setAppearance,
     ],
   );
 

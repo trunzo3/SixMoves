@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Animated,
@@ -12,9 +12,10 @@ import {
 import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { PATTERN_COLORS } from '@/constants/patterns';
+import { PATTERN_COLORS, PATTERNS } from '@/constants/patterns';
 import { useColors } from '@/hooks/useColors';
-import { useTodaySets, useTraining } from '@/lib/store';
+import { useTraining } from '@/lib/store';
+import { getLocalMidnight, addDays, getPercentChangeText } from '@/lib/calendar';
 import type { Load, Movement, SetEntry } from '@/lib/types';
 
 const RIR_VALUES: SetEntry['rir'][] = [0, 1, 2, 3, 4];
@@ -24,7 +25,14 @@ export default function LogScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { ready, error, movements, sets, bands, logSet } = useTraining();
-  const todaySets = useTodaySets();
+
+  const sortedMovements = useMemo(() => {
+    return [...movements].sort((a, b) => {
+      const patternDifference = PATTERNS.indexOf(a.pattern) - PATTERNS.indexOf(b.pattern);
+      if (patternDifference !== 0) return patternDifference;
+      return a.name.localeCompare(b.name);
+    });
+  }, [movements]);
 
   const [movementId, setMovementId] = useState<string | null>(null);
   const [reps, setReps] = useState(10);
@@ -37,10 +45,39 @@ export default function LogScreen() {
   const [flashColor, setFlashColor] = useState(colors.primary);
   const flash = useRef(new Animated.Value(0)).current;
 
-  const selected = movements.find((movement) => movement.id === movementId) ?? null;
-  const todayReps = todaySets.reduce((sum, set) => sum + set.reps, 0);
+  const selected = sortedMovements.find((movement) => movement.id === movementId) ?? null;
   const patternColor = selected ? PATTERN_COLORS[selected.pattern] : colors.primary;
-  const compactTiles = movements.length > 6;
+  const compactTiles = sortedMovements.length > 6;
+
+  const todayMidnight = getLocalMidnight();
+  const yesterdayMidnight = addDays(todayMidnight, -1);
+  const nowTime = new Date();
+  const currentHour = nowTime.getHours();
+  const currentMinute = nowTime.getMinutes();
+  const currentSecond = nowTime.getSeconds();
+
+  let todayReps = 0;
+  let yesterdayReps = 0;
+  let yesterdayRepsToNow = 0;
+
+  for (const set of sets) {
+    if (movementId && set.movementId !== movementId) continue;
+    const d = new Date(set.performedAt);
+    const dTime = d.getTime();
+
+    if (dTime >= todayMidnight.getTime() && dTime < addDays(todayMidnight, 1).getTime()) {
+      todayReps += set.reps;
+    } else if (dTime >= yesterdayMidnight.getTime() && dTime < todayMidnight.getTime()) {
+      yesterdayReps += set.reps;
+      if (
+        d.getHours() < currentHour ||
+        (d.getHours() === currentHour && d.getMinutes() < currentMinute) ||
+        (d.getHours() === currentHour && d.getMinutes() === currentMinute && d.getSeconds() <= currentSecond)
+      ) {
+        yesterdayRepsToNow += set.reps;
+      }
+    }
+  }
 
   const resetLoad = () => {
     setLoadExpanded(false);
@@ -163,14 +200,43 @@ export default function LogScreen() {
       ]}
     >
       <View style={styles.header}>
-        <View>
-          <Text style={[styles.headerLabel, { color: colors.mutedForeground }]}>TODAY</Text>
-          <Text style={[styles.headerTotal, { color: colors.foreground }]}>
-            {todayReps}{' '}
-            <Text style={[styles.headerUnit, { color: colors.mutedForeground }]}>reps</Text>
-          </Text>
+        <View style={{ flex: 1 }}>
+          <View style={styles.headerTop}>
+            <Text style={[styles.headerLabel, { color: colors.mutedForeground }]} numberOfLines={1}>
+              {selected ? selected.name.toUpperCase() : 'SELECT A MOVEMENT'}
+            </Text>
+            {movementId && (
+              <Pressable onPress={() => setMovementId(null)} hitSlop={8}>
+                <Feather name="x" size={14} color={colors.mutedForeground} />
+              </Pressable>
+            )}
+          </View>
+          {selected && (
+            <View style={styles.headerStats}>
+              <Text style={[styles.headerTotal, { color: colors.foreground }]}>
+                {todayReps}{' '}
+                <Text style={[styles.headerUnit, { color: colors.mutedForeground }]}>reps</Text>
+              </Text>
+              {yesterdayReps > 0 && (
+                <View style={styles.comparisonGroup}>
+                  <Text style={[styles.comparisonText, { color: colors.mutedForeground }]}>
+                    {todayReps > yesterdayRepsToNow
+                      ? `${todayReps - yesterdayRepsToNow} ahead of yesterday`
+                      : todayReps < yesterdayRepsToNow
+                        ? `${yesterdayRepsToNow - todayReps} behind yesterday`
+                        : 'Tied with yesterday'}
+                  </Text>
+                  <Text style={[styles.comparisonText, { color: colors.mutedForeground }]}>
+                    {todayReps > yesterdayReps
+                      ? `Beat yesterday by ${todayReps - yesterdayReps}`
+                      : `${yesterdayReps - todayReps + 1} to beat the day`}
+                  </Text>
+                </View>
+              )}
+            </View>
+          )}
         </View>
-        <Animated.View style={{ opacity: flash }}>
+        <Animated.View style={{ opacity: flash, position: 'absolute', right: 0, bottom: 8 }}>
           <Text style={[styles.loggedFlash, { color: flashColor }]}>Logged</Text>
         </Animated.View>
       </View>
@@ -302,7 +368,7 @@ export default function LogScreen() {
               </View>
             ) : (
               <Text style={[styles.noBands, { color: colors.mutedForeground }]}>
-                Add band names in Movements first.
+                Add band names in Settings first.
               </Text>
             )}
           </View>
@@ -312,7 +378,7 @@ export default function LogScreen() {
       <View style={styles.movementArea}>
         <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>MOVEMENT</Text>
         <View style={styles.movementGrid}>
-          {movements.map((movement) => {
+          {sortedMovements.map((movement) => {
             const active = movement.id === movementId;
             const color = PATTERN_COLORS[movement.pattern];
             return (
@@ -389,10 +455,42 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     justifyContent: 'space-between',
     paddingTop: 8,
+    position: 'relative',
+    minHeight: 80,
+  },
+  headerTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingRight: 60,
+  },
+  headerStats: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 12,
+    flexWrap: 'wrap',
   },
   headerLabel: { fontSize: 11, fontFamily: 'Inter_600SemiBold', letterSpacing: 1.4 },
   headerTotal: { fontSize: 34, fontFamily: 'Inter_700Bold', lineHeight: 39 },
   headerUnit: { fontSize: 16, fontFamily: 'Inter_500Medium' },
+  statBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+    marginBottom: 4,
+  },
+  statBadgeText: {
+    fontSize: 13,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  comparisonGroup: {
+    marginTop: 4,
+    gap: 2,
+  },
+  comparisonText: {
+    fontSize: 13,
+    fontFamily: 'Inter_500Medium',
+  },
   loggedFlash: { fontSize: 15, fontFamily: 'Inter_600SemiBold', paddingBottom: 6 },
   repsBlock: {
     height: 78,
@@ -477,17 +575,17 @@ const styles = StyleSheet.create({
   movementGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   movementTile: {
     width: '48.8%',
-    height: 52,
+    minHeight: 52,
     borderRadius: 14,
+    paddingVertical: 10,
     paddingHorizontal: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  compactMovementTile: { height: 44 },
+  compactMovementTile: { minHeight: 44, paddingVertical: 8 },
   movementName: {
     color: '#141414',
     fontSize: 14,
-    lineHeight: 17,
     fontFamily: 'Inter_700Bold',
     textAlign: 'center',
   },

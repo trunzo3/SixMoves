@@ -18,17 +18,42 @@ import * as SplashScreen from 'expo-splash-screen';
 // Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
 
+import { ThemeProvider, DarkTheme, DefaultTheme } from '@react-navigation/native';
+import { useColors } from '@/hooks/useColors';
+
 const queryClient = new QueryClient();
 
 function RootLayoutNav() {
+  const colors = useColors();
+
+  const customTheme = colors.isDark ? DarkTheme : DefaultTheme;
+  const theme = {
+    ...customTheme,
+    colors: {
+      ...customTheme.colors,
+      background: colors.background,
+      card: colors.card,
+      text: colors.foreground,
+      border: colors.border,
+      primary: colors.primary,
+    },
+  };
+
   return (
-    <Stack screenOptions={{ headerBackTitle: 'Back' }}>
-      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-      <Stack.Screen
-        name="set/[id]"
-        options={{ presentation: 'modal', title: 'Edit set' }}
-      />
-    </Stack>
+    <ThemeProvider value={theme}>
+      <Stack screenOptions={{
+        headerBackTitle: 'Back',
+        headerStyle: { backgroundColor: colors.background },
+        headerTintColor: colors.primary,
+        contentStyle: { backgroundColor: colors.background },
+      }}>
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="set/[id]"
+          options={{ presentation: 'modal', title: 'Edit set' }}
+        />
+      </Stack>
+    </ThemeProvider>
   );
 }
 

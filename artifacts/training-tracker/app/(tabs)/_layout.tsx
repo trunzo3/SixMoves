@@ -1,6 +1,7 @@
 import React from 'react';
-import { Platform, StyleSheet, useColorScheme, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { useColors } from '@/hooks/useColors';
+import { useTraining } from '@/lib/store';
 import { Feather } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { isLiquidGlassAvailable } from 'expo-glass-effect';
@@ -15,13 +16,13 @@ function NativeTabLayout() {
         <Icon sf={{ default: 'bolt', selected: 'bolt.fill' }} />
         <Label>Log</Label>
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="today">
-        <Icon sf={{ default: 'list.bullet', selected: 'list.bullet' }} />
-        <Label>Today</Label>
+      <NativeTabs.Trigger name="trends">
+        <Icon sf={{ default: 'chart.bar', selected: 'chart.bar.fill' }} />
+        <Label>Trends</Label>
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="movements">
-        <Icon sf={{ default: 'square.grid.2x2', selected: 'square.grid.2x2.fill' }} />
-        <Label>Movements</Label>
+      <NativeTabs.Trigger name="settings">
+        <Icon sf={{ default: 'gearshape', selected: 'gearshape.fill' }} />
+        <Label>Settings</Label>
       </NativeTabs.Trigger>
     </NativeTabs>
   );
@@ -29,8 +30,7 @@ function NativeTabLayout() {
 
 function ClassicTabLayout() {
   const colors = useColors();
-  const colorScheme = useColorScheme();
-  const isDark = colorScheme === 'dark';
+  const isDark = colors.isDark;
   const isIOS = Platform.OS === 'ios';
   const isWeb = Platform.OS === 'web';
 
@@ -78,26 +78,26 @@ function ClassicTabLayout() {
         }}
       />
       <Tabs.Screen
-        name="today"
+        name="trends"
         options={{
-          title: 'Today',
+          title: 'Trends',
           tabBarIcon: ({ color }) =>
             isIOS ? (
-              <SymbolView name="list.bullet" tintColor={color} size={24} />
+              <SymbolView name="chart.bar" tintColor={color} size={24} />
             ) : (
-              <Feather name="list" size={22} color={color} />
+              <Feather name="bar-chart-2" size={22} color={color} />
             ),
         }}
       />
       <Tabs.Screen
-        name="movements"
+        name="settings"
         options={{
-          title: 'Movements',
+          title: 'Settings',
           tabBarIcon: ({ color }) =>
             isIOS ? (
-              <SymbolView name="square.grid.2x2" tintColor={color} size={24} />
+              <SymbolView name="gearshape" tintColor={color} size={24} />
             ) : (
-              <Feather name="grid" size={22} color={color} />
+              <Feather name="settings" size={22} color={color} />
             ),
         }}
       />
@@ -106,7 +106,9 @@ function ClassicTabLayout() {
 }
 
 export default function TabLayout() {
-  if (isLiquidGlassAvailable()) {
+  const { appearance } = useTraining();
+
+  if (isLiquidGlassAvailable() && appearance === 'system') {
     return <NativeTabLayout />;
   }
   return <ClassicTabLayout />;
