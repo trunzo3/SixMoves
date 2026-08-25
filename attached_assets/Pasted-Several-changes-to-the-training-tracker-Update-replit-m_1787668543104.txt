@@ -1,0 +1,64 @@
+Several changes to the training tracker. Update replit.md for anything architectural.
+
+1. LOG SCREEN — YESTERDAY COMPARISON
+
+Replace the current header total with three numbers, all scoped to the currently selected movement, all recalculating when I tap a different movement tile:
+
+- Reps of this movement logged today
+- How far ahead or behind I am compared to what I had logged of this movement by this same hour yesterday
+- How many more reps I need to beat yesterday's full-day total for this movement
+
+Example for pull-ups mid-morning: "12 today · 3 ahead of yesterday · 6 to beat the day"
+
+Two rules:
+- Once today's count passes yesterday's full-day total, the third number must not go negative. Switch it to read "beat yesterday by 4" and keep counting up.
+- If there is no data for this movement yesterday, hide the pace and remaining numbers entirely and show only today's count. Do not display zeros.
+
+Do not add a daily rep target setting. Yesterday's number is the target.
+
+2. LOG SCREEN — MOVEMENT TILES
+
+Sort the movement tiles by pattern, using the fixed order already in constants/patterns.ts (squat, hinge, horizontal push, vertical push, horizontal pull, vertical pull). This makes same-pattern movements contiguous in the grid so their colors group together. Secondary sort by movement name.
+
+Fix tile text truncation: movementTile currently uses a fixed height of 52 and movementName has a hardcoded lineHeight of 17. On a device with iOS text size above default, the font scales but the line height does not, and the second line clips. Change height to minHeight so the tile grows to fit its content, and remove the hardcoded lineHeight so the line box scales with the font.
+
+3. TABS
+
+Remove the Today tab. Its content moves into Trends.
+
+Final tab structure is three tabs: Log, Trends, Settings.
+
+4. TRENDS TAB
+
+At the top, a date selector: back and forward arrows moving one day at a time, tapping the date opens a picker, forward disabled on today. Below it, that day's chronological set list with a running rep total. A day with no sets shows an empty state, not an error.
+
+Below that, three report views. All read from logged sets only — no new data capture.
+
+4a. CUMULATIVE
+Cumulative reps plotted by hour through the selected day, with the previous day's curve overlaid for comparison. An incomplete day reading low against a full day is expected — do not normalize it.
+
+4b. PERIOD COMPARISON
+Last 7 days vs previous 7, and last 28 vs previous 28, with percent change. Sliceable overall and per movement. When a period is incomplete, show the day count alongside the number rather than displaying a total that looks artificially low.
+
+4c. PATTERN COVERAGE
+Six cells in the fixed pattern colors, lit or dark, showing which of the six patterns I have trained this week. Glance-level. No percentages, no counts.
+
+5. SETTINGS TAB
+
+New tab. Contains:
+
+- Appearance: a three-way choice of System / Light / Dark. app.json currently sets userInterfaceStyle to "automatic" and both palettes already exist in constants/colors.ts. Store the preference and have the useColors hook read it instead of relying on useColorScheme alone.
+- Movements management, moved here from the removed Movements tab.
+- Resistance bands, moved here.
+- A color legend mapping each of the six patterns to its color, so the tile colors on the Log screen are decodable.
+
+6. ADD-MOVEMENT FORM
+
+The Add movement button is disabled until both a name and a pattern are provided, but nothing tells me that. The six pattern chips render as plain outlines and read as optional tags.
+
+- Label the pattern chips as a required field.
+- Show the reason the button is disabled, e.g. "Choose a pattern" when a name is entered but no pattern is selected.
+
+7. STILL DEFERRED
+
+Leave these untouched: notification queue, heavy-session toggle, benchmarks, weekly pattern-coverage target, and the Progress, Interference, Time-of-day, and Volume reports.
