@@ -4,6 +4,7 @@ import {
   Animated,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -17,6 +18,7 @@ import { useColors } from '@/hooks/useColors';
 import { useTraining } from '@/lib/store';
 import { getLocalMidnight, addDays, getPercentChangeText } from '@/lib/calendar';
 import type { Load, Movement, SetEntry } from '@/lib/types';
+import { SetRow } from '@/components/SetRow';
 
 const RIR_VALUES: SetEntry['rir'][] = [0, 1, 2, 3, 4];
 type LoadMode = 'pounds' | 'band';
@@ -44,6 +46,7 @@ export default function LogScreen() {
   const [isLogging, setIsLogging] = useState(false);
   const [flashColor, setFlashColor] = useState(colors.primary);
   const flash = useRef(new Animated.Value(0)).current;
+  const [lastLoggedId, setLastLoggedId] = useState<string | null>(null);
 
   const selected = sortedMovements.find((movement) => movement.id === movementId) ?? null;
   const patternColor = selected ? PATTERN_COLORS[selected.pattern] : colors.primary;
@@ -78,6 +81,22 @@ export default function LogScreen() {
       }
     }
   }
+
+  const tomorrowMidnight = addDays(todayMidnight, 1);
+  const todayStart = todayMidnight.getTime();
+  const todayEnd = tomorrowMidnight.getTime();
+  const movementsById = new Map(movements.map((movement) => [movement.id, movement]));
+  const todaySets: SetEntry[] = [];
+  const todayRepsByMovement = new Map<string, number>();
+  for (const set of sets) {
+    const t = new Date(set.performedAt).getTime();
+    if (t < todayStart || t >= todayEnd) continue;
+    todaySets.push(set);
+    todayRepsByMovement.set(set.movementId, (todayRepsByMovement.get(set.movementId) ?? 0) + set.reps);
+  }
+  todaySets.sort(
+    (a, b) => b.performedAt.localeCompare(a.performedAt) || b.loggedAt.localeCompare(a.loggedAt),
+  );
 
   const resetLoad = () => {
     setLoadExpanded(false);
@@ -152,7 +171,7 @@ export default function LogScreen() {
 
     setIsLogging(true);
     try {
-      await logSet({
+      const logged = await logSet({
         movementId: selected.id,
         reps,
         rir,
@@ -161,6 +180,7 @@ export default function LogScreen() {
       if (Platform.OS !== 'web') {
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       }
+      setLastLoggedId(logged.id);
       setFlashColor(PATTERN_COLORS[selected.pattern]);
       setMovementId(null);
       setReps(10);
@@ -195,253 +215,287 @@ export default function LogScreen() {
         {
           backgroundColor: colors.background,
           paddingTop: Platform.OS === 'web' ? 67 : insets.top,
-          paddingBottom: Platform.OS === 'web' ? 96 : 82 + insets.bottom * 0.25,
         },
       ]}
     >
-      <View style={styles.header}>
-        <View style={{ flex: 1 }}>
-          <View style={styles.headerTop}>
-            <Text style={[styles.headerLabel, { color: colors.mutedForeground }]} numberOfLines={1}>
-              {selected ? selected.name.toUpperCase() : 'SELECT A MOVEMENT'}
-            </Text>
-            {movementId && (
-              <Pressable onPress={() => setMovementId(null)} hitSlop={8}>
-                <Feather name="x" size={14} color={colors.mutedForeground} />
-              </Pressable>
-            )}
-          </View>
-          {selected && (
-            <View style={styles.headerStats}>
-              <Text style={[styles.headerTotal, { color: colors.foreground }]}>
-                {todayReps}{' '}
-                <Text style={[styles.headerUnit, { color: colors.mutedForeground }]}>reps</Text>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Platform.OS === 'web' ? 96 : 82 + insets.bottom * 0.25 },
+        ]}
+      >
+        <View style={styles.header}>
+          <View style={{ flex: 1 }}>
+            <View style={styles.headerTop}>
+              <Text style={[styles.headerLabel, { color: colors.mutedForeground }]} numberOfLines={1}>
+                {selected ? selected.name.toUpperCase() : 'SELECT A MOVEMENT'}
               </Text>
-              {yesterdayReps > 0 && (
-                <View style={styles.comparisonGroup}>
-                  <Text style={[styles.comparisonText, { color: colors.mutedForeground }]}>
-                    {todayReps > yesterdayRepsToNow
-                      ? `${todayReps - yesterdayRepsToNow} ahead of yesterday`
-                      : todayReps < yesterdayRepsToNow
-                        ? `${yesterdayRepsToNow - todayReps} behind yesterday`
-                        : 'Tied with yesterday'}
-                  </Text>
-                  <Text style={[styles.comparisonText, { color: colors.mutedForeground }]}>
-                    {todayReps > yesterdayReps
-                      ? `Beat yesterday by ${todayReps - yesterdayReps}`
-                      : `${yesterdayReps - todayReps + 1} to beat the day`}
-                  </Text>
-                </View>
+              {movementId && (
+                <Pressable onPress={() => setMovementId(null)} hitSlop={8}>
+                  <Feather name="x" size={14} color={colors.mutedForeground} />
+                </Pressable>
               )}
             </View>
-          )}
-        </View>
-        <Animated.View style={{ opacity: flash, position: 'absolute', right: 0, bottom: 8 }}>
-          <Text style={[styles.loggedFlash, { color: flashColor }]}>Logged</Text>
-        </Animated.View>
-      </View>
-
-      <View style={styles.repsBlock}>
-        <Pressable
-          onPress={() => adjustReps(-1)}
-          onLongPress={() => adjustReps(-5)}
-          style={({ pressed }) => [
-            styles.stepBtn,
-            { backgroundColor: colors.secondary, opacity: pressed ? 0.7 : 1 },
-          ]}
-        >
-          <Text style={[styles.stepBtnText, { color: colors.foreground }]}>−</Text>
-        </Pressable>
-        <View style={styles.repsCenter}>
-          <TextInput
-            value={repsText}
-            onChangeText={onRepsText}
-            keyboardType="number-pad"
-            returnKeyType="done"
-            style={[styles.repsInput, { color: colors.foreground }]}
-            maxLength={3}
-            selectTextOnFocus
-          />
-          <Text style={[styles.repsLabel, { color: colors.mutedForeground }]}>reps</Text>
-        </View>
-        <Pressable
-          onPress={() => adjustReps(1)}
-          onLongPress={() => adjustReps(5)}
-          style={({ pressed }) => [
-            styles.stepBtn,
-            { backgroundColor: colors.secondary, opacity: pressed ? 0.7 : 1 },
-          ]}
-        >
-          <Text style={[styles.stepBtnText, { color: colors.foreground }]}>+</Text>
-        </Pressable>
-      </View>
-
-      <View style={styles.loadArea}>
-        {!loadExpanded ? (
-          <Pressable
-            onPress={() => setLoadExpanded(true)}
-            style={({ pressed }) => [styles.addLoad, { opacity: pressed ? 0.65 : 1 }]}
-          >
-            <Feather name="plus" size={14} color={colors.mutedForeground} />
-            <Text style={[styles.addLoadText, { color: colors.mutedForeground }]}>add load</Text>
-          </Pressable>
-        ) : (
-          <View style={styles.loadExpanded}>
-            <View style={styles.loadModeRow}>
-              {(['pounds', 'band'] as const).map((mode) => {
-                const active = loadMode === mode;
-                return (
-                  <Pressable
-                    key={mode}
-                    onPress={() => setLoadMode(mode)}
-                    style={[
-                      styles.loadModeBtn,
-                      {
-                        backgroundColor: active ? colors.foreground : colors.secondary,
-                        borderColor: active ? colors.foreground : colors.border,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.loadModeText,
-                        { color: active ? colors.background : colors.mutedForeground },
-                      ]}
-                    >
-                      {mode === 'pounds' ? 'lb' : 'Band'}
+            {selected && (
+              <View style={styles.headerStats}>
+                <Text style={[styles.headerTotal, { color: colors.foreground }]}>
+                  {todayReps}{' '}
+                  <Text style={[styles.headerUnit, { color: colors.mutedForeground }]}>reps today</Text>
+                </Text>
+                {yesterdayReps > 0 && (
+                  <View style={styles.comparisonGroup}>
+                    <Text style={[styles.comparisonText, { color: colors.mutedForeground }]}>
+                      {todayReps > yesterdayRepsToNow
+                        ? `${todayReps - yesterdayRepsToNow} ahead of yesterday`
+                        : todayReps < yesterdayRepsToNow
+                          ? `${yesterdayRepsToNow - todayReps} behind yesterday`
+                          : 'Tied with yesterday'}
                     </Text>
-                  </Pressable>
-                );
-              })}
-              <Pressable onPress={resetLoad} hitSlop={8} style={styles.clearLoad}>
-                <Feather name="x" size={17} color={colors.mutedForeground} />
-              </Pressable>
-            </View>
-            {loadMode === 'pounds' ? (
-              <View style={styles.poundsRow}>
-                <TextInput
-                  value={poundsText}
-                  onChangeText={(text) => setPoundsText(text.replace(/[^0-9.]/g, ''))}
-                  keyboardType="decimal-pad"
-                  returnKeyType="done"
-                  placeholder="0"
-                  placeholderTextColor={colors.mutedForeground}
-                  style={[
-                    styles.poundsInput,
-                    {
-                      color: colors.foreground,
-                      backgroundColor: colors.card,
-                      borderColor: colors.border,
-                    },
-                  ]}
-                  maxLength={6}
-                />
-                <Text style={[styles.loadUnit, { color: colors.mutedForeground }]}>lb</Text>
+                    <Text style={[styles.comparisonText, { color: colors.mutedForeground }]}>
+                      {todayReps > yesterdayReps
+                        ? `Beat yesterday by ${todayReps - yesterdayReps}`
+                        : `${yesterdayReps - todayReps + 1} to beat the day`}
+                    </Text>
+                  </View>
+                )}
               </View>
-            ) : bands.length > 0 ? (
-              <View style={styles.bandRow}>
-                {bands.map((band) => {
-                  const active = band.name === bandName;
+            )}
+          </View>
+          <Animated.View style={{ opacity: flash, position: 'absolute', right: 0, bottom: 8 }}>
+            <Text style={[styles.loggedFlash, { color: flashColor }]}>Logged</Text>
+          </Animated.View>
+        </View>
+
+        <View style={styles.repsBlock}>
+          <Pressable
+            onPress={() => adjustReps(-1)}
+            onLongPress={() => adjustReps(-5)}
+            style={({ pressed }) => [
+              styles.stepBtn,
+              { backgroundColor: colors.secondary, opacity: pressed ? 0.7 : 1 },
+            ]}
+          >
+            <Text style={[styles.stepBtnText, { color: colors.foreground }]}>−</Text>
+          </Pressable>
+          <View style={styles.repsCenter}>
+            <TextInput
+              value={repsText}
+              onChangeText={onRepsText}
+              keyboardType="number-pad"
+              returnKeyType="done"
+              style={[styles.repsInput, { color: colors.foreground }]}
+              maxLength={3}
+              selectTextOnFocus
+            />
+            <Text style={[styles.repsLabel, { color: colors.mutedForeground }]}>reps</Text>
+          </View>
+          <Pressable
+            onPress={() => adjustReps(1)}
+            onLongPress={() => adjustReps(5)}
+            style={({ pressed }) => [
+              styles.stepBtn,
+              { backgroundColor: colors.secondary, opacity: pressed ? 0.7 : 1 },
+            ]}
+          >
+            <Text style={[styles.stepBtnText, { color: colors.foreground }]}>+</Text>
+          </Pressable>
+        </View>
+
+        <View style={styles.loadArea}>
+          {!loadExpanded ? (
+            <Pressable
+              onPress={() => setLoadExpanded(true)}
+              style={({ pressed }) => [styles.addLoad, { opacity: pressed ? 0.65 : 1 }]}
+            >
+              <Feather name="plus" size={14} color={colors.mutedForeground} />
+              <Text style={[styles.addLoadText, { color: colors.mutedForeground }]}>add load</Text>
+            </Pressable>
+          ) : (
+            <View style={styles.loadExpanded}>
+              <View style={styles.loadModeRow}>
+                {(['pounds', 'band'] as const).map((mode) => {
+                  const active = loadMode === mode;
                   return (
                     <Pressable
-                      key={band.id}
-                      onPress={() => setBandName(band.name)}
+                      key={mode}
+                      onPress={() => setLoadMode(mode)}
                       style={[
-                        styles.bandBtn,
+                        styles.loadModeBtn,
                         {
-                          backgroundColor: active ? patternColor : colors.card,
-                          borderColor: active ? patternColor : colors.border,
+                          backgroundColor: active ? colors.foreground : colors.secondary,
+                          borderColor: active ? colors.foreground : colors.border,
                         },
                       ]}
                     >
                       <Text
                         style={[
-                          styles.bandBtnText,
-                          { color: active ? '#141414' : colors.foreground },
+                          styles.loadModeText,
+                          { color: active ? colors.background : colors.mutedForeground },
                         ]}
                       >
-                        {band.name}
+                        {mode === 'pounds' ? 'lb' : 'Band'}
                       </Text>
                     </Pressable>
                   );
                 })}
+                <Pressable onPress={resetLoad} hitSlop={8} style={styles.clearLoad}>
+                  <Feather name="x" size={17} color={colors.mutedForeground} />
+                </Pressable>
               </View>
-            ) : (
-              <Text style={[styles.noBands, { color: colors.mutedForeground }]}>
-                Add band names in Settings first.
-              </Text>
-            )}
-          </View>
-        )}
-      </View>
+              {loadMode === 'pounds' ? (
+                <View style={styles.poundsRow}>
+                  <TextInput
+                    value={poundsText}
+                    onChangeText={(text) => setPoundsText(text.replace(/[^0-9.]/g, ''))}
+                    keyboardType="decimal-pad"
+                    returnKeyType="done"
+                    placeholder="0"
+                    placeholderTextColor={colors.mutedForeground}
+                    style={[
+                      styles.poundsInput,
+                      {
+                        color: colors.foreground,
+                        backgroundColor: colors.card,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                    maxLength={6}
+                  />
+                  <Text style={[styles.loadUnit, { color: colors.mutedForeground }]}>lb</Text>
+                </View>
+              ) : bands.length > 0 ? (
+                <View style={styles.bandRow}>
+                  {bands.map((band) => {
+                    const active = band.name === bandName;
+                    return (
+                      <Pressable
+                        key={band.id}
+                        onPress={() => setBandName(band.name)}
+                        style={[
+                          styles.bandBtn,
+                          {
+                            backgroundColor: active ? patternColor : colors.card,
+                            borderColor: active ? patternColor : colors.border,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.bandBtnText,
+                            { color: active ? '#141414' : colors.foreground },
+                          ]}
+                        >
+                          {band.name}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : (
+                <Text style={[styles.noBands, { color: colors.mutedForeground }]}>
+                  Add band names in Settings first.
+                </Text>
+              )}
+            </View>
+          )}
+        </View>
 
-      <View style={styles.movementArea}>
-        <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>MOVEMENT</Text>
-        <View style={styles.movementGrid}>
-          {sortedMovements.map((movement) => {
-            const active = movement.id === movementId;
-            const color = PATTERN_COLORS[movement.pattern];
-            return (
+        <View style={styles.movementArea}>
+          <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>MOVEMENT</Text>
+          <View style={styles.movementGrid}>
+            {sortedMovements.map((movement) => {
+              const active = movement.id === movementId;
+              const color = PATTERN_COLORS[movement.pattern];
+              const tileToday = todayRepsByMovement.get(movement.id) ?? 0;
+              return (
+                <Pressable
+                  key={movement.id}
+                  onPress={() => selectMovement(movement)}
+                  style={({ pressed }) => [
+                    styles.movementTile,
+                    compactTiles && styles.compactMovementTile,
+                    {
+                      backgroundColor: color,
+                      borderColor: active ? colors.foreground : color,
+                      borderWidth: active ? 3 : 1,
+                      opacity: pressed ? 0.78 : active ? 1 : 0.84,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[styles.movementName, tileToday > 0 && styles.movementNameWithToday]}
+                    numberOfLines={tileToday > 0 ? 1 : 2}
+                  >
+                    {movement.name}
+                  </Text>
+                  {tileToday > 0 && <Text style={styles.movementToday}>{tileToday} today</Text>}
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        <View style={styles.rirArea}>
+          <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>
+            REPS IN RESERVE · TAP TO LOG
+          </Text>
+          <View style={styles.rirRow}>
+            {RIR_VALUES.map((value) => (
               <Pressable
-                key={movement.id}
-                onPress={() => selectMovement(movement)}
+                key={value}
+                onPress={() => void commitSet(value)}
+                disabled={!selected || isLogging}
                 style={({ pressed }) => [
-                  styles.movementTile,
-                  compactTiles && styles.compactMovementTile,
+                  styles.rirBtn,
                   {
-                    backgroundColor: color,
-                    borderColor: active ? colors.foreground : color,
-                    borderWidth: active ? 3 : 1,
-                    opacity: pressed ? 0.78 : active ? 1 : 0.84,
+                    backgroundColor: selected ? colors.card : colors.secondary,
+                    borderColor: selected ? patternColor : colors.border,
+                    opacity: pressed ? 0.72 : selected ? 1 : 0.55,
                   },
                 ]}
               >
-                <Text style={styles.movementName} numberOfLines={2}>
-                  {movement.name}
+                <Text
+                  style={[
+                    styles.rirBtnText,
+                    { color: selected ? colors.foreground : colors.mutedForeground },
+                  ]}
+                >
+                  {value === 4 ? '4+' : value}
                 </Text>
               </Pressable>
-            );
-          })}
+            ))}
+          </View>
         </View>
-      </View>
 
-      <View style={styles.rirArea}>
-        <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>
-          REPS IN RESERVE · TAP TO LOG
-        </Text>
-        <View style={styles.rirRow}>
-          {RIR_VALUES.map((value) => (
-            <Pressable
-              key={value}
-              onPress={() => void commitSet(value)}
-              disabled={!selected || isLogging}
-              style={({ pressed }) => [
-                styles.rirBtn,
-                {
-                  backgroundColor: selected ? colors.card : colors.secondary,
-                  borderColor: selected ? patternColor : colors.border,
-                  opacity: pressed ? 0.72 : selected ? 1 : 0.55,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.rirBtnText,
-                  { color: selected ? colors.foreground : colors.mutedForeground },
-                ]}
-              >
-                {value === 4 ? '4+' : value}
-              </Text>
-            </Pressable>
-          ))}
+        <View style={styles.todayArea}>
+          <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>TODAY</Text>
+          {todaySets.length > 0 ? (
+            <View style={styles.todayList}>
+              {todaySets.map((set) => (
+                <SetRow
+                  key={set.id}
+                  set={set}
+                  movement={movementsById.get(set.movementId)}
+                  highlight={set.id === lastLoggedId}
+                />
+              ))}
+            </View>
+          ) : (
+            <Text style={[styles.todayEmpty, { color: colors.mutedForeground }]}>
+              No sets logged today.
+            </Text>
+          )}
         </View>
-      </View>
+      </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, paddingHorizontal: 16 },
+  container: { flex: 1 },
+  scrollContent: { paddingHorizontal: 16 },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   errorTitle: { fontSize: 20, fontFamily: 'Inter_700Bold' },
   errorText: {
@@ -589,7 +643,18 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter_700Bold',
     textAlign: 'center',
   },
+  movementNameWithToday: { lineHeight: 16 },
+  movementToday: {
+    color: '#141414',
+    fontSize: 11,
+    lineHeight: 12,
+    fontFamily: 'Inter_600SemiBold',
+    textAlign: 'center',
+  },
   rirArea: { marginTop: 14 },
+  todayArea: { marginTop: 22 },
+  todayList: { gap: 10 },
+  todayEmpty: { fontSize: 14, fontFamily: 'Inter_400Regular' },
   rirRow: { flexDirection: 'row', gap: 8 },
   rirBtn: {
     flex: 1,

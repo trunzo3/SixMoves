@@ -24,13 +24,11 @@ import {
   isToday,
 } from '@/lib/calendar';
 import { CalendarModal } from '@/components/CalendarModal';
-import { formatLoad } from '@/lib/types';
-import { useRouter } from 'expo-router';
+import { SetRow } from '@/components/SetRow';
 
 export default function TrendsScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const router = useRouter();
   const { movements, sets } = useTraining();
 
   const [selectedDate, setSelectedDate] = useState(new Date());
@@ -186,48 +184,9 @@ export default function TrendsScreen() {
         </View>
         {historySets.length > 0 ? (
           <View style={styles.historyList}>
-            {historySets.map(item => {
-              const movement = movementsMap.get(item.movementId);
-              const patternColor = movement
-                ? PATTERN_COLORS[movement.pattern]
-                : colors.mutedForeground;
-              const time = new Date(item.performedAt).toLocaleTimeString([], {
-                hour: 'numeric',
-                minute: '2-digit',
-              });
-              return (
-                <Pressable
-                  key={item.id}
-                  onPress={() => router.push({ pathname: '/set/[id]', params: { id: item.id } })}
-                  style={({ pressed }) => [
-                    styles.historyRow,
-                    {
-                      backgroundColor: colors.card,
-                      borderColor: colors.border,
-                      opacity: pressed ? 0.8 : 1,
-                    },
-                  ]}
-                >
-                  <View style={[styles.historyPatternBar, { backgroundColor: patternColor }]} />
-                  <View style={styles.historyBody}>
-                    <Text style={[styles.historyName, { color: colors.foreground }]} numberOfLines={1}>
-                      {movement?.name ?? 'Unknown movement'}
-                    </Text>
-                    <Text style={[styles.historyMeta, { color: colors.mutedForeground }]}>
-                      {time}
-                      {item.load ? ` · ${formatLoad(item.load)}` : ''}
-                      {item.timestampEdited ? ' · edited' : ''}
-                    </Text>
-                  </View>
-                  <View style={styles.historyRight}>
-                    <Text style={[styles.historyReps, { color: colors.foreground }]}>{item.reps}</Text>
-                    <Text style={[styles.historyRir, { color: colors.mutedForeground }]}>
-                      RIR {item.rir === 4 ? '4+' : item.rir}
-                    </Text>
-                  </View>
-                </Pressable>
-              );
-            })}
+            {historySets.map(item => (
+              <SetRow key={item.id} set={item} movement={movementsMap.get(item.movementId)} />
+            ))}
           </View>
         ) : (
           <View style={styles.empty}>
@@ -519,20 +478,6 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter_600SemiBold',
   },
   historyList: { gap: 10 },
-  historyRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: 14,
-    borderWidth: 1,
-    overflow: 'hidden',
-  },
-  historyPatternBar: { width: 5, alignSelf: 'stretch' },
-  historyBody: { flex: 1, paddingVertical: 12, paddingHorizontal: 14 },
-  historyName: { fontSize: 16, fontFamily: 'Inter_600SemiBold' },
-  historyMeta: { fontSize: 13, fontFamily: 'Inter_400Regular', marginTop: 2 },
-  historyRight: { alignItems: 'flex-end', paddingRight: 14 },
-  historyReps: { fontSize: 22, fontFamily: 'Inter_700Bold' },
-  historyRir: { fontSize: 12, fontFamily: 'Inter_500Medium' },
   empty: { alignItems: 'center', gap: 12, paddingVertical: 40 },
   emptyText: {
     fontSize: 15,

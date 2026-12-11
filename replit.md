@@ -22,6 +22,7 @@ A single-user iPhone app (Expo) for logging short sets of exercise scattered thr
 - `artifacts/training-tracker/lib/csv.ts` — raw CSV export of all set rows
 - `artifacts/training-tracker/lib/calendar.ts` — date math and reporting semantics (window stats, hourly curve, pattern coverage)
 - Screens: `app/(tabs)/index.tsx` (Log), `trends.tsx`, `settings.tsx`, `app/set/[id].tsx` (edit modal)
+- `artifacts/training-tracker/components/SetRow.tsx` — the one set-row component shared by the Log screen's Today list and the Trends daily history; change it in one place so both stay identical
 - Source spec: `attached_assets/Pasted--Distributed-Training-Tracker-Build-Prompt-*.txt`
 
 ## Architecture decisions
@@ -48,6 +49,7 @@ A single-user iPhone app (Expo) for logging short sets of exercise scattered thr
 
 ## Product
 
+Version 1.1 (built): Log screen scrolls and lists today's sets (newest first, tap to edit, new row flashes in its pattern color); header total reads "N reps today"; each movement tile shows "N today" (name drops to one line when shown so tiles keep their size).
 Phase 1 (built): fast two-tap set logging from a fixed movement grid, prefilled last reps and optional default loads, chronological today view with running rep total, user-defined movements/bands, CSV export.
 Phase 2 (deliberately deferred by user): local notification queue, heavy-session toggle, benchmarks, two targets, reports.
 
