@@ -41,6 +41,9 @@ A single-user iPhone app (Expo) for logging short sets of exercise scattered thr
 - Display name `SixMoves`; slug stays `training-tracker` (EAS project link depends on it).
 - iOS bundle ID `com.iqmeeteq.trainingtracker`, build number set in `app.json` (`ios.buildNumber`).
 - `artifacts/training-tracker/eas.json` has development / preview / production profiles. `appVersionSource` is `local`, so bump `ios.buildNumber` in `app.json` by hand before each App Store upload (`autoIncrement` is off).
+- App icon is the user-supplied SixMoves design (1024x1024 RGB, no alpha — keep it that way for App Store).
+- Splash is configured via the `expo-splash-screen` config plugin (not the legacy top-level `splash` key) with its own `splash-icon.png` on `#131417`; the icon's background is exactly `#131417`, so it blends seamlessly.
+- `expo-router` plugin intentionally has no `origin` (the Replit default was removed before App Store submission).
 - The `development` profile expects `expo-dev-client`, which is not installed yet.
 
 ## Product
