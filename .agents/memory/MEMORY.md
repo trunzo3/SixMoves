@@ -1,1 +1,2 @@
 - [Training tracker spec constraints](training-tracker-spec.md) — user's fixed data rules, phased delivery (logging first, notifications later), and do-not-build list.
+- [GitHub push workaround](github-push.md) — git proxy push to MicroSets 403s; push via Git Data API with identical SHAs or fix App repo access.
