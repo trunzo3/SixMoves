@@ -36,6 +36,13 @@ A single-user iPhone app (Expo) for logging short sets of exercise scattered thr
 - Resistance-band names are managed on the Settings screen and stored separately from historical set load values.
 - Phase 2 Progress series must group by movement and distinct load. Bodyweight, each pounds value, and each named band are separate series.
 
+## App Store / EAS
+
+- Display name `SixMoves`; slug stays `training-tracker` (EAS project link depends on it).
+- iOS bundle ID `com.iqmeeteq.trainingtracker`, build number set in `app.json` (`ios.buildNumber`).
+- `artifacts/training-tracker/eas.json` has development / preview / production profiles. `appVersionSource` is `local`, so bump `ios.buildNumber` in `app.json` by hand before each App Store upload (`autoIncrement` is off).
+- The `development` profile expects `expo-dev-client`, which is not installed yet.
+
 ## Product
 
 Phase 1 (built): fast two-tap set logging from a fixed movement grid, prefilled last reps and optional default loads, chronological today view with running rep total, user-defined movements/bands, CSV export.

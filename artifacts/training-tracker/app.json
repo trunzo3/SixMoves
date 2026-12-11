@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Distributed Training Tracker",
+    "name": "SixMoves",
     "slug": "training-tracker",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -14,7 +14,9 @@
       "backgroundColor": "#ffffff"
     },
     "ios": {
-      "supportsTablet": false
+      "supportsTablet": false,
+      "bundleIdentifier": "com.iqmeeteq.trainingtracker",
+      "buildNumber": "1"
     },
     "android": {},
     "web": {
