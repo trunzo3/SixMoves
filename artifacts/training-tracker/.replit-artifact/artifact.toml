@@ -1,6 +1,6 @@
 kind = "mobile"
 previewPath = "/"
-title = "Distributed Training Tracker"
+title = "SixMoves"
 description = "A single-user iPhone app for logging short sets of exercise scattered through the day, plus heavier resistance sessions. Fast one-handed set logging, user-defined compound movements each tagged with one of six movement patterns, and a chronological today view with a running rep total. All data stays on the device."
 version = "1.0.0"
 id = "artifacts/training-tracker"
@@ -13,11 +13,11 @@ paths = [ "/" ]
 localPort = 22593
 
 [services.development]
-run = "pnpm --filter @workspace/training-tracker run dev"
+run = "pnpm --filter sixmoves run dev"
 
 [services.production]
-build = [ "pnpm", "--filter", "@workspace/training-tracker", "run", "build" ]
-run = [ "pnpm", "--filter", "@workspace/training-tracker", "run", "serve" ]
+build = [ "pnpm", "--filter", "sixmoves", "run", "build" ]
+run = [ "pnpm", "--filter", "sixmoves", "run", "serve" ]
 
 [services.env]
 PORT = "22593"

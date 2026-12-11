@@ -1,11 +1,11 @@
-# Distributed Training Tracker
+# SixMoves
 
 A single-user iPhone app (Expo) for logging short sets of exercise scattered through the day. All data stays on the device in SQLite — no backend, no accounts.
 
 ## Run & Operate
 
 - Workflow `artifacts/training-tracker: expo` — Expo dev server (restart via workflows, never `npx expo` directly)
-- `pnpm --filter @workspace/training-tracker run typecheck`
+- `pnpm --filter sixmoves run typecheck`
 
 ## Stack
 
@@ -38,8 +38,8 @@ A single-user iPhone app (Expo) for logging short sets of exercise scattered thr
 
 ## App Store / EAS
 
-- Display name `SixMoves`; slug stays `training-tracker` (EAS project link depends on it).
-- iOS bundle ID `com.iqmeeteq.trainingtracker`, build number set in `app.json` (`ios.buildNumber`).
+- Display name, slug, URL scheme, and package name are all `SixMoves` / `sixmoves`. The folder `artifacts/training-tracker` and its workflow keep the old name (artifact id is immutable). The package name is `sixmoves` (not `@workspace/...`) at the user's request; artifact.toml filters use it.
+- iOS bundle ID `com.iqmeeteq.sixmoves`, build number set in `app.json` (`ios.buildNumber`).
 - `artifacts/training-tracker/eas.json` has development / preview / production profiles. `appVersionSource` is `local`, so bump `ios.buildNumber` in `app.json` by hand before each App Store upload (`autoIncrement` is off).
 - App icon is the user-supplied SixMoves design (1024x1024 RGB, no alpha — keep it that way for App Store).
 - Splash is configured via the `expo-splash-screen` config plugin (not the legacy top-level `splash` key) with its own `splash-icon.png` on `#131417`; the icon's background is exactly `#131417`, so it blends seamlessly.

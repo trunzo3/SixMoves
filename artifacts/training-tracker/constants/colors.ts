@@ -1,5 +1,5 @@
 /**
- * Semantic design tokens for the Distributed Training Tracker.
+ * Semantic design tokens for SixMoves.
  * Dark-first palette: deep graphite surfaces with a warm coral primary.
  */
 
