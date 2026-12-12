@@ -26,7 +26,31 @@ type LoadMode = 'pounds' | 'band';
 export default function LogScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { ready, error, movements, sets, bands, logSet } = useTraining();
+  const {
+    ready,
+    error,
+    movements,
+    sets,
+    bands,
+    logSet,
+    reminders,
+    reminderPermissionDenied,
+    setRemindersEnabled,
+  } = useTraining();
+  const [reminderBusy, setReminderBusy] = useState(false);
+
+  const toggleReminders = async () => {
+    if (reminderBusy) return;
+    setReminderBusy(true);
+    try {
+      await setRemindersEnabled(!reminders.enabled);
+      if (Platform.OS !== 'web') void Haptics.selectionAsync();
+    } catch (cause) {
+      Alert.alert('Could not update reminders', cause instanceof Error ? cause.message : 'Unknown error');
+    } finally {
+      setReminderBusy(false);
+    }
+  };
 
   const sortedMovements = useMemo(() => {
     return [...movements].sort((a, b) => {
@@ -226,6 +250,42 @@ export default function LogScreen() {
           { paddingBottom: Platform.OS === 'web' ? 96 : 82 + insets.bottom * 0.25 },
         ]}
       >
+        <Pressable
+          testID="reminder-toggle"
+          accessibilityRole="switch"
+          accessibilityState={{ checked: reminders.enabled }}
+          onPress={() => void toggleReminders()}
+          hitSlop={6}
+          style={({ pressed }) => [
+            styles.reminderPill,
+            {
+              backgroundColor: reminders.enabled ? colors.foreground : colors.secondary,
+              opacity: pressed || reminderBusy ? 0.7 : 1,
+            },
+          ]}
+        >
+          <Feather
+            name={reminders.enabled ? 'bell' : 'bell-off'}
+            size={13}
+            color={reminders.enabled ? colors.background : colors.mutedForeground}
+          />
+          <Text
+            style={[
+              styles.reminderPillText,
+              { color: reminders.enabled ? colors.background : colors.mutedForeground },
+            ]}
+          >
+            {reminders.enabled
+              ? `Reminders on · every ${reminders.intervalMinutes} min`
+              : 'Reminders off'}
+          </Text>
+        </Pressable>
+        {reminderPermissionDenied && !reminders.enabled && (
+          <Text style={[styles.reminderDenied, { color: colors.mutedForeground }]}>
+            Notifications are turned off for SixMoves in the iPhone Settings app.
+          </Text>
+        )}
+
         <View style={styles.header}>
           <View style={{ flex: 1 }}>
             <View style={styles.headerTop}>
@@ -496,6 +556,18 @@ export default function LogScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   scrollContent: { paddingHorizontal: 16 },
+  reminderPill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 28,
+    paddingHorizontal: 11,
+    borderRadius: 14,
+    marginTop: 8,
+  },
+  reminderPillText: { fontSize: 12, fontFamily: 'Inter_600SemiBold' },
+  reminderDenied: { fontSize: 12, fontFamily: 'Inter_400Regular', marginTop: 6 },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   errorTitle: { fontSize: 20, fontFamily: 'Inter_700Bold' },
   errorText: {

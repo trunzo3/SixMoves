@@ -7,6 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { AppState } from 'react-native';
 import type { Pattern } from '@/constants/patterns';
 import {
   initializeDatabase,
@@ -15,6 +16,7 @@ import {
   persistAppearance,
   persistMovement,
   persistMovementDefault,
+  persistReminderSettings,
   persistSet,
   persistSetPatch,
   removeBand,
@@ -29,6 +31,15 @@ import {
   type SetEntry,
   type SetPatch,
 } from '@/lib/types';
+import {
+  DEFAULT_REMINDER_SETTINGS,
+  clearBadge,
+  ensureReminderPermission,
+  rebuildReminders,
+  stopTimeReached,
+  type ReminderInterval,
+  type ReminderSettings,
+} from '@/lib/reminders';
 
 function seedMovements(): Movement[] {
   const now = new Date().toISOString();
@@ -71,6 +82,25 @@ interface TrainingState {
   deleteSet: (id: string) => Promise<void>;
   setLastMovementId: (id: string | null) => Promise<void>;
   setAppearance: (theme: 'light' | 'dark' | 'system') => Promise<void>;
+  reminders: ReminderSettings;
+  /** True after the user tried to turn reminders on and iOS notification permission was denied. */
+  reminderPermissionDenied: boolean;
+  /** Returns false when notification permission is denied (reminders stay off). */
+  setRemindersEnabled: (enabled: boolean) => Promise<boolean>;
+  setReminderInterval: (minutes: ReminderInterval) => Promise<void>;
+  setReminderStopAt: (minutes: number | null) => Promise<void>;
+}
+
+function latestLoggedAt(sets: SetEntry[]): string | null {
+  let latest: string | null = null;
+  for (const set of sets) {
+    if (!latest || set.loggedAt > latest) latest = set.loggedAt;
+  }
+  return latest;
+}
+
+function reportReminderError(cause: unknown) {
+  console.warn('Reminder scheduling failed', cause);
 }
 
 const TrainingContext = createContext<TrainingState | null>(null);
@@ -86,6 +116,27 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
   const movementsRef = useRef<Movement[]>([]);
   const setsRef = useRef<SetEntry[]>([]);
   const bandsRef = useRef<ResistanceBand[]>([]);
+  const [reminders, setRemindersState] = useState<ReminderSettings>(DEFAULT_REMINDER_SETTINGS);
+  const [reminderPermissionDenied, setReminderPermissionDenied] = useState(false);
+  const remindersRef = useRef<ReminderSettings>(DEFAULT_REMINDER_SETTINGS);
+
+  const commitReminders = useCallback(async (next: ReminderSettings) => {
+    await persistReminderSettings(next);
+    remindersRef.current = next;
+    setRemindersState(next);
+  }, []);
+
+  /** App open / settings change: switch off at the stop time, otherwise rebuild the queue. */
+  const syncReminders = useCallback(async () => {
+    const current = remindersRef.current;
+    if (stopTimeReached(current)) {
+      await commitReminders({ ...current, enabled: false });
+      await rebuildReminders(remindersRef.current, null);
+      await clearBadge();
+      return;
+    }
+    await rebuildReminders(current, latestLoggedAt(setsRef.current));
+  }, [commitReminders]);
 
   const commitMovements = useCallback((next: Movement[]) => {
     movementsRef.current = next;
@@ -110,6 +161,8 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
         commitBands(snapshot.bands);
         setLastMovementIdState(snapshot.lastMovementId);
         setAppearanceState(snapshot.appearance);
+        remindersRef.current = snapshot.reminders;
+        setRemindersState(snapshot.reminders);
         setReady(true);
       })
       .catch((cause: unknown) => {
@@ -121,6 +174,78 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       active = false;
     };
   }, [commitBands, commitMovements, commitSets]);
+
+  // Opening the app (first load or returning to the foreground) clears the badge and rebuilds reminders.
+  useEffect(() => {
+    if (!ready || error) return;
+    const onOpen = () => {
+      void clearBadge().catch(reportReminderError);
+      void syncReminders().catch(reportReminderError);
+    };
+    onOpen();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') onOpen();
+    });
+    return () => subscription.remove();
+  }, [ready, error, syncReminders]);
+
+  // While the app stays open, flip the toggle off when the stop time arrives.
+  useEffect(() => {
+    if (!reminders.enabled || reminders.stopAtMinutes === null || !reminders.enabledAt) return;
+    const stop = new Date(reminders.enabledAt);
+    stop.setHours(Math.floor(reminders.stopAtMinutes / 60), reminders.stopAtMinutes % 60, 0, 0);
+    if (stop.getTime() <= new Date(reminders.enabledAt).getTime()) stop.setDate(stop.getDate() + 1);
+    const delay = Math.max(0, stop.getTime() - Date.now()) + 500;
+    if (delay > 2 ** 31 - 1) return;
+    const timer = setTimeout(() => void syncReminders().catch(reportReminderError), delay);
+    return () => clearTimeout(timer);
+  }, [reminders, syncReminders]);
+
+  const setRemindersEnabled = useCallback(
+    async (enabled: boolean): Promise<boolean> => {
+      if (enabled) {
+        const granted = await ensureReminderPermission();
+        if (!granted) {
+          setReminderPermissionDenied(true);
+          return false;
+        }
+        setReminderPermissionDenied(false);
+        await commitReminders({
+          ...remindersRef.current,
+          enabled: true,
+          enabledAt: new Date().toISOString(),
+        });
+      } else {
+        await commitReminders({ ...remindersRef.current, enabled: false });
+      }
+      await rebuildReminders(remindersRef.current, latestLoggedAt(setsRef.current));
+      if (!enabled) await clearBadge();
+      return true;
+    },
+    [commitReminders],
+  );
+
+  const setReminderInterval = useCallback(
+    async (minutes: ReminderInterval): Promise<void> => {
+      await commitReminders({ ...remindersRef.current, intervalMinutes: minutes });
+      await syncReminders();
+    },
+    [commitReminders, syncReminders],
+  );
+
+  const setReminderStopAt = useCallback(
+    async (minutes: number | null): Promise<void> => {
+      const current = remindersRef.current;
+      // Measure the new stop time from now, so moving it never switches reminders off retroactively.
+      await commitReminders({
+        ...current,
+        stopAtMinutes: minutes,
+        enabledAt: current.enabled ? new Date().toISOString() : current.enabledAt,
+      });
+      await syncReminders();
+    },
+    [commitReminders, syncReminders],
+  );
 
   const setLastMovementId = useCallback(async (id: string | null): Promise<void> => {
     await persistLastMovement(id);
@@ -222,9 +347,12 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       await persistSet(entry);
       commitSets([...setsRef.current, entry]);
       setLastMovementIdState(input.movementId);
+      // A current-time log restarts the reminder countdown and clears the badge.
+      void clearBadge().catch(reportReminderError);
+      void syncReminders().catch(reportReminderError);
       return entry;
     },
-    [commitSets],
+    [commitSets, syncReminders],
   );
 
   const updateSet = useCallback(
@@ -262,6 +390,11 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       deleteSet,
       setLastMovementId,
       setAppearance,
+      reminders,
+      reminderPermissionDenied,
+      setRemindersEnabled,
+      setReminderInterval,
+      setReminderStopAt,
     }),
     [
       ready,
@@ -281,6 +414,11 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       deleteSet,
       setLastMovementId,
       setAppearance,
+      reminders,
+      reminderPermissionDenied,
+      setRemindersEnabled,
+      setReminderInterval,
+      setReminderStopAt,
     ],
   );
 

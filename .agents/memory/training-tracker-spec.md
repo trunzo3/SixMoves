@@ -5,7 +5,7 @@ description: Non-negotiable product rules and phased delivery plan for the Distr
 
 Source spec: attached_assets/Pasted--Distributed-Training-Tracker-Build-Prompt-Version-V202_1787611977807.txt (V20260824E).
 
-**Phased delivery (user-mandated):** The delivered slice includes logging plus the approved Trends and Settings views. Still deferred: local notifications (queue of one-off triggers, max 64, no repeating triggers, rebuild only on current-time log or app open — NOT on backdated edits), heavy-session toggle, benchmarks, targets, and the remaining Progress, Interference, Time-of-day, and Volume reports.
+**Phased delivery (user-mandated):** The delivered slice includes logging plus the approved Trends and Settings views. Interval reminders are now built (one-off triggers, rebuild only on current-time log/app open/setting change — NOT on backdated edits). Still deferred: heavy-session toggle, benchmarks, targets, and the remaining Progress, Interference, Time-of-day, and Volume reports.
 
 **Data rules (user's, not changeable):** set is the atomic unit (no sessions table; heavy sessions derived from runs of `heavy` sets within 90 min); full datetime on every set; RIR 0–4 required (4 = "4 or more"); flag timestamp-edited sets (notification logic depends on it); every movement has exactly one of six fixed patterns, each with a fixed color (constants/patterns.ts); compound movements only, variation lives in the movement name — no variation/depth/style field. Load is either pounds or a named resistance band. Movement defaults only prefill new entries; the selected load is copied to each set so history cannot change retroactively.
 

@@ -8,6 +8,11 @@ import type {
   SetEntry,
   SetPatch,
 } from '@/lib/types';
+import {
+  DEFAULT_REMINDER_SETTINGS,
+  isReminderInterval,
+  type ReminderSettings,
+} from '@/lib/reminders';
 
 const DATABASE_NAME = 'distributed-training-tracker.db';
 const MOVEMENTS_KEY = 'dtt.movements.v1';
@@ -50,6 +55,7 @@ export interface DatabaseSnapshot {
   bands: ResistanceBand[];
   lastMovementId: string | null;
   appearance: 'light' | 'dark' | 'system';
+  reminders: ReminderSettings;
 }
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -57,6 +63,7 @@ let initializationPromise: Promise<void> | null = null;
 let writeTail: Promise<void> = Promise.resolve();
 
 const APPEARANCE_META_KEY = 'theme_preference';
+const REMINDERS_META_KEY = 'reminder_settings';
 
 function database(): Promise<SQLite.SQLiteDatabase> {
   databasePromise ??= SQLite.openDatabaseAsync(DATABASE_NAME);
@@ -281,7 +288,7 @@ async function migrateLegacyStorage(db: SQLite.SQLiteDatabase): Promise<void> {
 }
 
 async function readSnapshot(db: SQLite.SQLiteDatabase): Promise<DatabaseSnapshot> {
-  const [movementRows, setRows, bandRows, lastRow, appearanceRow] = await Promise.all([
+  const [movementRows, setRows, bandRows, lastRow, appearanceRow, remindersRow] = await Promise.all([
     db.getAllAsync<MovementRow>('SELECT * FROM movements ORDER BY created_at, rowid'),
     db.getAllAsync<SetRow>('SELECT * FROM sets ORDER BY performed_at, id'),
     db.getAllAsync<BandRow>('SELECT * FROM bands ORDER BY created_at, id'),
@@ -292,6 +299,10 @@ async function readSnapshot(db: SQLite.SQLiteDatabase): Promise<DatabaseSnapshot
     db.getFirstAsync<{ value: string }>(
       'SELECT value FROM app_metadata WHERE key = ?',
       APPEARANCE_META_KEY,
+    ),
+    db.getFirstAsync<{ value: string }>(
+      'SELECT value FROM app_metadata WHERE key = ?',
+      REMINDERS_META_KEY,
     ),
   ]);
 
@@ -310,7 +321,30 @@ async function readSnapshot(db: SQLite.SQLiteDatabase): Promise<DatabaseSnapshot
     })),
     lastMovementId: lastRow?.value ?? movementRows[0]?.id ?? null,
     appearance,
+    reminders: parseReminderSettings(remindersRow?.value),
   };
+}
+
+function parseReminderSettings(raw: string | undefined): ReminderSettings {
+  if (!raw) return DEFAULT_REMINDER_SETTINGS;
+  try {
+    const parsed = JSON.parse(raw) as Partial<ReminderSettings>;
+    const interval = Number(parsed.intervalMinutes);
+    const stop = parsed.stopAtMinutes;
+    return {
+      enabled: parsed.enabled === true,
+      intervalMinutes: isReminderInterval(interval)
+        ? interval
+        : DEFAULT_REMINDER_SETTINGS.intervalMinutes,
+      stopAtMinutes:
+        typeof stop === 'number' && Number.isInteger(stop) && stop >= 0 && stop < 24 * 60
+          ? stop
+          : null,
+      enabledAt: typeof parsed.enabledAt === 'string' ? parsed.enabledAt : null,
+    };
+  } catch {
+    return DEFAULT_REMINDER_SETTINGS;
+  }
 }
 
 export function initializeDatabase(seed: Movement[]): Promise<DatabaseSnapshot> {
@@ -495,6 +529,15 @@ export function persistAppearance(theme: 'light' | 'dark' | 'system'): Promise<v
       'INSERT OR REPLACE INTO app_metadata (key, value) VALUES (?, ?)',
       APPEARANCE_META_KEY,
       theme,
+    );
+  });
+}
+export function persistReminderSettings(settings: ReminderSettings): Promise<void> {
+  return enqueueWrite(async (db) => {
+    await db.runAsync(
+      'INSERT OR REPLACE INTO app_metadata (key, value) VALUES (?, ?)',
+      REMINDERS_META_KEY,
+      JSON.stringify(settings),
     );
   });
 }

@@ -22,6 +22,7 @@ A single-user iPhone app (Expo) for logging short sets of exercise scattered thr
 - `artifacts/training-tracker/lib/csv.ts` — raw CSV export of all set rows
 - `artifacts/training-tracker/lib/calendar.ts` — date math and reporting semantics (window stats, hourly curve, pattern coverage)
 - Screens: `app/(tabs)/index.tsx` (Log), `trends.tsx`, `settings.tsx`, `app/set/[id].tsx` (edit modal)
+- `artifacts/training-tracker/lib/reminders.ts` — interval reminders: settings shape, fire-time math, permission, scheduling (expo-notifications, local only)
 - `artifacts/training-tracker/components/SetRow.tsx` — the one set-row component shared by the Log screen's Today list and the Trends daily history; change it in one place so both stay identical
 - Source spec: `attached_assets/Pasted--Distributed-Training-Tracker-Build-Prompt-*.txt`
 
@@ -35,12 +36,15 @@ A single-user iPhone app (Expo) for logging short sets of exercise scattered thr
 - Reports isolate period data locally (7/28 day sliding windows, hourly 24-hour overlap, and Mon-Sun pattern coverage).
 - Load is either pounds or a named resistance band. Movement defaults only prefill the logger; the chosen load is copied onto each set so later default changes never rewrite history.
 - Resistance-band names are managed on the Settings screen and stored separately from historical set load values.
+- Interval reminders are local one-off date-trigger notifications (never repeating). The countdown anchor is the later of the last current-time log (`loggedAt`) and when reminders were turned on; the queue is rebuilt (cancel all, then schedule up to the stop time or midnight, max 40) only on a current-time log, app open/foreground, the toggle, or an interval/stop-time change — never on set edits, backdating, or deletes. Reminder settings are a JSON value in SQLite `app_metadata` (`reminder_settings`). Content is fixed: "Time for a set" / "Get up and do a set.", default sound, badge 1, interruption level time-sensitive. Badge clears on app open and on logging.
+- Notification permission is requested only when the user first turns reminders on, never at launch.
 - Phase 2 Progress series must group by movement and distinct load. Bodyweight, each pounds value, and each named band are separate series.
 
 ## App Store / EAS
 
 - Display name, slug, URL scheme, and package name are all `SixMoves` / `sixmoves`. The folder `artifacts/training-tracker` and its workflow keep the old name (artifact id is immutable). The package name is `sixmoves` (not `@workspace/...`) at the user's request; artifact.toml filters use it.
 - iOS bundle ID `com.iqmeeteq.sixmoves`, build number set in `app.json` (`ios.buildNumber`).
+- `app.json` adds the Time Sensitive Notifications entitlement. The SDK 54 `expo-notifications` plugin (auto-applied even if not listed) always adds `aps-environment` and has no option to turn push off; the app itself never uses push.
 - `artifacts/training-tracker/eas.json` has development / preview / production profiles. `appVersionSource` is `local`, so bump `ios.buildNumber` in `app.json` by hand before each App Store upload (`autoIncrement` is off).
 - App icon is the user-supplied SixMoves design (1024x1024 RGB, no alpha — keep it that way for App Store).
 - Splash is configured via the `expo-splash-screen` config plugin (not the legacy top-level `splash` key) with its own `splash-icon.png` on `#131417`; the icon's background is exactly `#131417`, so it blends seamlessly.
@@ -49,9 +53,9 @@ A single-user iPhone app (Expo) for logging short sets of exercise scattered thr
 
 ## Product
 
-Version 1.1 (built): Log screen scrolls and lists today's sets (newest first, tap to edit, new row flashes in its pattern color); header total reads "N reps today"; each movement tile shows "N today" (name drops to one line when shown so tiles keep their size).
+Version 1.1 (built, build 3 adds interval reminders: on/off pill at the top of Log, interval and optional daily stop time in Settings): Log screen scrolls and lists today's sets (newest first, tap to edit, new row flashes in its pattern color); header total reads "N reps today"; each movement tile shows "N today" (name drops to one line when shown so tiles keep their size).
 Phase 1 (built): fast two-tap set logging from a fixed movement grid, prefilled last reps and optional default loads, chronological today view with running rep total, user-defined movements/bands, CSV export.
-Phase 2 (deliberately deferred by user): local notification queue, heavy-session toggle, benchmarks, two targets, reports.
+Phase 2 (deliberately deferred by user): heavy-session toggle, benchmarks, two targets, reports.
 
 ## User preferences
 
