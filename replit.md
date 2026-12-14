@@ -20,7 +20,7 @@ A single-user iPhone app (Expo) for logging short sets of exercise scattered thr
 - `artifacts/training-tracker/lib/store.tsx` — TrainingProvider context, serialized mutations, and seed movements
 - `artifacts/training-tracker/constants/patterns.ts` — the six fixed movement patterns and their colors
 - `artifacts/training-tracker/lib/csv.ts` — raw CSV export of all set rows
-- `artifacts/training-tracker/lib/calendar.ts` — date math and reporting semantics (window stats, hourly curve, pattern coverage)
+- `artifacts/training-tracker/lib/calendar.ts` — date math and reporting semantics (window stats, hourly curve)
 - Screens: `app/(tabs)/index.tsx` (Log), `trends.tsx`, `settings.tsx`, `app/set/[id].tsx` (edit modal)
 - `artifacts/training-tracker/lib/reminders.ts` — interval reminders: settings shape, fire-time math, permission, scheduling (expo-notifications, local only)
 - `artifacts/training-tracker/components/SetRow.tsx` — the one set-row component shared by the Log screen's Today list and the Trends daily history; change it in one place so both stay identical
@@ -33,7 +33,7 @@ A single-user iPhone app (Expo) for logging short sets of exercise scattered thr
 - RIR is required (0–4, 4 = "4 or more").
 - Movements carry exactly one pattern from a fixed list of six; pattern colors are constant everywhere.
 - Appearance preference (system/light/dark) is persisted via SQLite `app_metadata` and applied across the root stack.
-- Reports isolate period data locally (7/28 day sliding windows, hourly 24-hour overlap, and Mon-Sun pattern coverage).
+- Reports isolate period data locally (7/28 day sliding windows and hourly 24-hour overlap).
 - Load is either pounds or a named resistance band. Movement defaults only prefill the logger; the chosen load is copied onto each set so later default changes never rewrite history.
 - Resistance-band names are managed on the Settings screen and stored separately from historical set load values.
 - Interval reminders are local one-off date-trigger notifications (never repeating). Settings: on/off, interval, daily window start–stop (start always before stop, default 7:00 AM–6:00 PM), weekends (default off). No auto-off. Each allowed day starts at the start time and repeats every interval until stop; a current-time log (`loggedAt`) inside a window restarts that window's countdown. The queue is rebuilt (cancel all, then schedule across upcoming allowed days, max 40) only on a current-time log, app open/foreground, or a settings change — never on set edits, backdating, or deletes. Reminder settings are a JSON value in SQLite `app_metadata` (`reminder_settings`); older shapes migrate to defaults. Content is fixed: "Time for a set" / "Get up and do a set.", default sound, badge 1, time-sensitive. Badge clears on app open and on logging. The Log pill opens Settings → Reminders.
@@ -63,7 +63,8 @@ Phase 2 (deliberately deferred by user): heavy-session toggle, benchmarks, two t
 ## User preferences
 
 - Build logging first and stop — user wants to use it for a week before the rest exists.
-- No streaks/gamification, no exercise library, no coaching, no goal system beyond the two specified targets, no accounts/sync.
+- No exercise library, no coaching, no goal system beyond the two specified targets, no accounts/sync.
+- The beat-last-time celebrations (flash, haptics, confetti, full-screen message) and the finished-button style are intentional features.
 
 ## Gotchas
 

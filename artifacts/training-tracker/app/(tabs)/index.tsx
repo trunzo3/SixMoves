@@ -578,28 +578,38 @@ export default function LogScreen() {
                     styles.movementTile,
                     compactTiles && styles.compactMovementTile,
                     {
-                      backgroundColor: color,
+                      backgroundColor: progress.done ? colors.card : color,
                       borderColor: active ? colors.foreground : color,
-                      borderWidth: active ? 3 : 1,
-                      opacity: pressed ? 0.78 : active ? 1 : 0.84,
+                      borderWidth: active ? 3 : progress.done ? 2 : 1,
+                      opacity: pressed ? 0.78 : active || progress.done ? 1 : 0.84,
                     },
                   ]}
                 >
-                  <Text
-                    style={[styles.movementName, subtitle !== null && styles.movementNameWithToday]}
-                    numberOfLines={subtitle !== null ? 1 : 2}
-                  >
-                    {movement.name}
-                  </Text>
-                  {subtitle !== null && (
-                    <Text style={styles.movementToday} numberOfLines={1}>
-                      {subtitle}
+                  {progress.done ? (
+                    <View style={styles.doneNameRow}>
+                      <Feather name="check-circle" size={14} color={color} />
+                      <Text
+                        style={[styles.movementName, styles.movementNameWithToday, styles.doneName, { color }]}
+                        numberOfLines={1}
+                      >
+                        {movement.name}
+                      </Text>
+                    </View>
+                  ) : (
+                    <Text
+                      style={[styles.movementName, subtitle !== null && styles.movementNameWithToday]}
+                      numberOfLines={subtitle !== null ? 1 : 2}
+                    >
+                      {movement.name}
                     </Text>
                   )}
-                  {progress.done && (
-                    <View style={styles.doneBadge}>
-                      <Feather name="check" size={12} color={color} />
-                    </View>
+                  {subtitle !== null && (
+                    <Text
+                      style={[styles.movementToday, progress.done && { color }]}
+                      numberOfLines={1}
+                    >
+                      {subtitle}
+                    </Text>
                   )}
                 </Pressable>
               );
@@ -687,17 +697,14 @@ const styles = StyleSheet.create({
   },
   reminderPillText: { fontSize: 12, fontFamily: 'Inter_600SemiBold' },
   beatRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  doneBadge: {
-    position: 'absolute',
-    top: 4,
-    right: 4,
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: '#141414',
+  doneNameRow: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 5,
+    maxWidth: '100%',
   },
+  doneName: { flexShrink: 1 },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   errorTitle: { fontSize: 20, fontFamily: 'Inter_700Bold' },
   errorText: {

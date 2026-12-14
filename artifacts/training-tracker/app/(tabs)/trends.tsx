@@ -11,12 +11,11 @@ import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Svg, Polyline } from 'react-native-svg';
 import { useColors } from '@/hooks/useColors';
-import { PATTERN_COLORS, PATTERN_LABELS, PATTERNS, type Pattern } from '@/constants/patterns';
+import { PATTERNS } from '@/constants/patterns';
 import { useTraining } from '@/lib/store';
 import {
   getWindowStats,
   getPercentChangeText,
-  getPatternCoverage,
   getHourlyCumulative,
   getLocalMidnight,
   addDays,
@@ -36,7 +35,6 @@ export default function TrendsScreen() {
   const [filterMovementId, setFilterMovementId] = useState<string | null>(null);
 
   const movementsMap = useMemo(() => new Map(movements.map(m => [m.id, m])), [movements]);
-  const patternMap = useMemo(() => new Map(movements.map(m => [m.id, m.pattern])), [movements]);
 
   const sortedMovements = useMemo(() => {
     return [...movements].sort((a, b) => {
@@ -62,10 +60,6 @@ export default function TrendsScreen() {
   const stats28 = useMemo(() => 
     getWindowStats(sets, selectedDate, 28, filterMovementId),
   [sets, selectedDate, filterMovementId]);
-
-  const patternCoverage = useMemo(() => 
-    getPatternCoverage(sets, patternMap, selectedDate),
-  [sets, patternMap, selectedDate]);
 
   // Selected date history
   const selectedDateMidnight = getLocalMidnight(selectedDate).getTime();
@@ -268,38 +262,6 @@ export default function TrendsScreen() {
           {renderStatCard('7-DAY WINDOW', stats7)}
           {renderStatCard('28-DAY WINDOW', stats28)}
         </View>
-
-        <Text style={[styles.sectionLabel, styles.reportSection, { color: colors.mutedForeground }]}>
-          PATTERN COVERAGE
-        </Text>
-        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <Text style={[styles.cardTitle, { color: colors.mutedForeground }]}>
-            {patternCoverage.startOfWeek.toLocaleDateString(undefined, {month: 'short', day: 'numeric'})}
-            {' – '}
-            {patternCoverage.endOfWeek.toLocaleDateString(undefined, {month: 'short', day: 'numeric'})}
-          </Text>
-          <View style={styles.coverageGrid}>
-            {PATTERNS.map(pattern => {
-              const active = patternCoverage.coverage.has(pattern as Pattern);
-              return (
-                <View
-                  key={pattern}
-                  style={[
-                    styles.coverageItem,
-                    {
-                      backgroundColor: active ? PATTERN_COLORS[pattern] : colors.secondary,
-                      opacity: active ? 1 : 0.5,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.coverageText, { color: active ? '#141414' : colors.mutedForeground }]}>
-                    {PATTERN_LABELS[pattern]}
-                  </Text>
-                </View>
-              );
-            })}
-          </View>
-        </View>
       </ScrollView>
 
       <CalendarModal
@@ -449,25 +411,6 @@ const styles = StyleSheet.create({
   legendText: {
     fontSize: 12,
     fontFamily: 'Inter_500Medium',
-  },
-  coverageGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-  },
-  coverageItem: {
-    width: '47%',
-    minHeight: 42,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 12,
-    paddingHorizontal: 8,
-    paddingVertical: 8,
-  },
-  coverageText: {
-    fontSize: 13,
-    fontFamily: 'Inter_600SemiBold',
-    textAlign: 'center',
   },
   historyHeader: {
     gap: 5,

@@ -1,5 +1,4 @@
 import { SetEntry } from '@/lib/types';
-import { Pattern } from '@/constants/patterns';
 
 export function getLocalMidnight(d: Date = new Date()): Date {
   const result = new Date(d);
@@ -78,27 +77,6 @@ export function getPercentChangeText(current: number, prior: number): { text: st
   if (pct === 0) return { text: "0%", positive: true, neutral: true };
   if (pct > 0) return { text: `+${pct}%`, positive: true, neutral: false };
   return { text: `${pct}%`, positive: false, neutral: false };
-}
-
-// Pattern coverage (Mon-Sun week of the selected date)
-export function getPatternCoverage(sets: SetEntry[], movementsMap: Map<string, Pattern>, selectedDate: Date) {
-  const currentEnd = getLocalMidnight(selectedDate);
-  const dayOfWeek = currentEnd.getDay(); // 0 is Sunday, 1 is Monday
-  // Mon = 1, Tue = 2, Wed = 3, Thu = 4, Fri = 5, Sat = 6, Sun = 0
-  const daysToMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
-  const startOfWeek = addDays(currentEnd, -daysToMonday);
-  const endOfWeek = addDays(startOfWeek, 6);
-
-  const coverage = new Set<Pattern>();
-  for (const set of sets) {
-    const d = new Date(set.performedAt);
-    if (d >= startOfWeek && d < addDays(endOfWeek, 1)) {
-      const pattern = movementsMap.get(set.movementId);
-      if (pattern) coverage.add(pattern);
-    }
-  }
-
-  return { coverage, startOfWeek, endOfWeek };
 }
 
 // Hourly cumulative reps for the selected date vs prior date
