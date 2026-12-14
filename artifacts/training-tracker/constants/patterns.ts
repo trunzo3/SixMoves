@@ -22,8 +22,8 @@ export const PATTERN_COLORS: Record<Pattern, string> = {
 export const PATTERN_LABELS: Record<Pattern, string> = {
   squat: 'Squat',
   hinge: 'Hinge',
-  'horizontal push': 'H. Push',
-  'vertical push': 'V. Push',
-  'horizontal pull': 'H. Pull',
-  'vertical pull': 'V. Pull',
+  'horizontal push': 'Push forward',
+  'vertical push': 'Push overhead',
+  'horizontal pull': 'Pull in',
+  'vertical pull': 'Pull down',
 };

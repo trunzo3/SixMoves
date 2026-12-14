@@ -1,26 +1,85 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 import { PATTERN_COLORS, PATTERN_LABELS, PATTERNS, type Pattern } from '@/constants/patterns';
 import { useColors } from '@/hooks/useColors';
 import { useTraining } from '@/lib/store';
 import { exportCsv } from '@/lib/csv';
 import { formatLoad, type Load, type Movement, type ResistanceBand } from '@/lib/types';
-import {
-  DEFAULT_STOP_AT_MINUTES,
-  REMINDER_INTERVALS,
-  formatClockMinutes,
-} from '@/lib/reminders';
+import { REMINDER_INTERVALS, formatClockMinutes } from '@/lib/reminders';
+
+const TIME_STEP = 15;
+const LAST_CLOCK_MINUTE = 24 * 60 - TIME_STEP;
+
+/** Earlier / later control for a time of day, in 15-minute steps (hold for an hour). */
+function TimeStepper({
+  label,
+  testID,
+  minutes,
+  min,
+  max,
+  onChange,
+}: {
+  label: string;
+  testID: string;
+  minutes: number;
+  min: number;
+  max: number;
+  onChange: (minutes: number) => void;
+}) {
+  const colors = useColors();
+  const step = (delta: number) => {
+    const next = Math.min(max, Math.max(min, minutes + delta));
+    if (next !== minutes) onChange(next);
+  };
+  const canEarlier = minutes > min;
+  const canLater = minutes < max;
+  return (
+    <View style={styles.stopRow}>
+      <Text style={[styles.reminderLabel, { color: colors.foreground }]}>{label}</Text>
+      <View style={styles.stopTimeRow}>
+        <Pressable
+          testID={`${testID}-earlier`}
+          accessibilityRole="button"
+          accessibilityLabel={`Earlier ${label.toLowerCase()} time`}
+          disabled={!canEarlier}
+          onPress={() => step(-TIME_STEP)}
+          onLongPress={() => step(-60)}
+          style={[styles.stopStepBtn, { backgroundColor: colors.secondary, opacity: canEarlier ? 1 : 0.4 }]}
+        >
+          <Feather name="minus" size={16} color={colors.foreground} />
+        </Pressable>
+        <Text testID={`${testID}-time`} style={[styles.stopTimeText, { color: colors.foreground }]}>
+          {formatClockMinutes(minutes)}
+        </Text>
+        <Pressable
+          testID={`${testID}-later`}
+          accessibilityRole="button"
+          accessibilityLabel={`Later ${label.toLowerCase()} time`}
+          disabled={!canLater}
+          onPress={() => step(TIME_STEP)}
+          onLongPress={() => step(60)}
+          style={[styles.stopStepBtn, { backgroundColor: colors.secondary, opacity: canLater ? 1 : 0.4 }]}
+        >
+          <Feather name="plus" size={16} color={colors.foreground} />
+        </Pressable>
+      </View>
+    </View>
+  );
+}
 
 type DefaultMode = 'none' | 'pounds' | 'band';
 
@@ -39,19 +98,50 @@ export default function SettingsScreen() {
     addBand,
     deleteBand,
     reminders,
+    reminderPermissionDenied,
+    setRemindersEnabled,
     setReminderInterval,
-    setReminderStopAt,
+    setReminderWindow,
+    setReminderWeekends,
+    setMovementHidden,
   } = useTraining();
+
+  // The Log screen's reminder pill opens Settings with ?section=reminders.
+  const router = useRouter();
+  const { section } = useLocalSearchParams<{ section?: string }>();
+  const scrollRef = useRef<ScrollView>(null);
+  const remindersY = useRef<number | null>(null);
+  const [reminderBusy, setReminderBusy] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (section !== 'reminders') return;
+      const scroll = () => {
+        if (remindersY.current === null) return false;
+        scrollRef.current?.scrollTo({ y: Math.max(0, remindersY.current - 8), animated: true });
+        router.setParams({ section: undefined });
+        return true;
+      };
+      if (scroll()) return;
+      const timer = setTimeout(scroll, 150);
+      return () => clearTimeout(timer);
+    }, [section, router]),
+  );
 
   const updateReminders = (action: () => Promise<void>) => {
     action().catch((cause: unknown) => {
       Alert.alert('Could not update reminders', cause instanceof Error ? cause.message : 'Unknown error');
     });
   };
-  const stepStopAt = (deltaMinutes: number) => {
-    const current = reminders.stopAtMinutes ?? DEFAULT_STOP_AT_MINUTES;
-    const next = (current + deltaMinutes + 24 * 60) % (24 * 60);
-    updateReminders(() => setReminderStopAt(next));
+  const toggleReminders = async (enabled: boolean) => {
+    if (reminderBusy) return;
+    setReminderBusy(true);
+    try {
+      await setRemindersEnabled(enabled);
+    } catch (cause) {
+      Alert.alert('Could not update reminders', cause instanceof Error ? cause.message : 'Unknown error');
+    } finally {
+      setReminderBusy(false);
+    }
   };
 
   const [adding, setAdding] = useState(false);
@@ -254,6 +344,7 @@ export default function SettingsScreen() {
       </View>
 
       <KeyboardAwareScrollViewCompat
+        ref={scrollRef}
         style={styles.scroll}
         contentContainerStyle={[
           styles.content,
@@ -294,10 +385,35 @@ export default function SettingsScreen() {
           </View>
         </View>
 
-        <Text style={[styles.sectionTitle, { color: colors.mutedForeground }]}>
-          REMINDERS
-        </Text>
+        <View
+          onLayout={(event) => {
+            remindersY.current = event.nativeEvent.layout.y;
+          }}
+        >
+          <Text style={[styles.sectionTitle, { color: colors.mutedForeground }]}>
+            REMINDERS
+          </Text>
+        </View>
         <View style={[styles.card, styles.reminderCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={styles.stopRow}>
+            <Text style={[styles.reminderLabel, { color: colors.foreground }]}>Reminders</Text>
+            <Switch
+              testID="reminders-switch"
+              accessibilityLabel="Reminders"
+              value={reminders.enabled}
+              disabled={reminderBusy}
+              onValueChange={(value) => void toggleReminders(value)}
+              trackColor={{ false: colors.secondary, true: colors.primary }}
+            />
+          </View>
+          {reminderPermissionDenied && !reminders.enabled && (
+            <Text style={[styles.cardHelp, { color: colors.mutedForeground }]}>
+              Notifications are turned off for SixMoves in the iPhone Settings app.
+            </Text>
+          )}
+
+          <View style={[styles.reminderDivider, { backgroundColor: colors.border }]} />
+
           <Text style={[styles.reminderLabel, { color: colors.foreground }]}>Remind me every</Text>
           <View style={styles.intervalRow}>
             {REMINDER_INTERVALS.map((minutes) => {
@@ -333,76 +449,39 @@ export default function SettingsScreen() {
 
           <View style={[styles.reminderDivider, { backgroundColor: colors.border }]} />
 
+          <TimeStepper
+            label="Start at"
+            testID="reminder-start"
+            minutes={reminders.startAtMinutes}
+            min={0}
+            max={reminders.stopAtMinutes - TIME_STEP}
+            onChange={(minutes) =>
+              updateReminders(() => setReminderWindow(minutes, reminders.stopAtMinutes))
+            }
+          />
+          <TimeStepper
+            label="Stop at"
+            testID="reminder-stop"
+            minutes={reminders.stopAtMinutes}
+            min={reminders.startAtMinutes + TIME_STEP}
+            max={LAST_CLOCK_MINUTE}
+            onChange={(minutes) =>
+              updateReminders(() => setReminderWindow(reminders.startAtMinutes, minutes))
+            }
+          />
+
+          <View style={[styles.reminderDivider, { backgroundColor: colors.border }]} />
+
           <View style={styles.stopRow}>
-            <Text style={[styles.reminderLabel, { color: colors.foreground }]}>Stop at</Text>
-            <View style={styles.stopToggle}>
-              {(['off', 'on'] as const).map((option) => {
-                const active = (reminders.stopAtMinutes !== null) === (option === 'on');
-                return (
-                  <Pressable
-                    key={option}
-                    testID={`reminder-stop-${option}`}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                    onPress={() =>
-                      updateReminders(() =>
-                        setReminderStopAt(
-                          option === 'on'
-                            ? (reminders.stopAtMinutes ?? DEFAULT_STOP_AT_MINUTES)
-                            : null,
-                        ),
-                      )
-                    }
-                    style={[
-                      styles.stopToggleBtn,
-                      { backgroundColor: active ? colors.primary : 'transparent' },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.intervalBtnText,
-                        { color: active ? colors.primaryForeground : colors.mutedForeground },
-                      ]}
-                    >
-                      {option === 'on' ? 'On' : 'Off'}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <Text style={[styles.reminderLabel, { color: colors.foreground }]}>Weekends</Text>
+            <Switch
+              testID="reminders-weekends-switch"
+              accessibilityLabel="Weekends"
+              value={reminders.weekends}
+              onValueChange={(value) => updateReminders(() => setReminderWeekends(value))}
+              trackColor={{ false: colors.secondary, true: colors.primary }}
+            />
           </View>
-          {reminders.stopAtMinutes !== null && (
-            <View style={styles.stopTimeRow}>
-              <Pressable
-                testID="reminder-stop-earlier"
-                accessibilityRole="button"
-                accessibilityLabel="Earlier stop time"
-                onPress={() => stepStopAt(-15)}
-                onLongPress={() => stepStopAt(-60)}
-                style={[styles.stopStepBtn, { backgroundColor: colors.secondary }]}
-              >
-                <Feather name="minus" size={16} color={colors.foreground} />
-              </Pressable>
-              <Text testID="reminder-stop-time" style={[styles.stopTimeText, { color: colors.foreground }]}>
-                {formatClockMinutes(reminders.stopAtMinutes)}
-              </Text>
-              <Pressable
-                testID="reminder-stop-later"
-                accessibilityRole="button"
-                accessibilityLabel="Later stop time"
-                onPress={() => stepStopAt(15)}
-                onLongPress={() => stepStopAt(60)}
-                style={[styles.stopStepBtn, { backgroundColor: colors.secondary }]}
-              >
-                <Feather name="plus" size={16} color={colors.foreground} />
-              </Pressable>
-            </View>
-          )}
-          <Text style={[styles.cardHelp, { color: colors.mutedForeground }]}>
-            {reminders.stopAtMinutes !== null
-              ? 'Reminders stop at this time each day and switch themselves off.'
-              : 'Turn reminders on or off from the Log screen.'}
-          </Text>
         </View>
 
         <Text style={[styles.sectionTitle, { color: colors.mutedForeground }]}>
@@ -413,7 +492,7 @@ export default function SettingsScreen() {
             {PATTERNS.map((p) => (
               <View key={p} style={{ width: '48%', flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }}>
                 <View style={[styles.dot, { backgroundColor: PATTERN_COLORS[p] }]} />
-                <Text style={{ color: colors.foreground, fontSize: 14, fontFamily: 'Inter_500Medium' }}>
+                <Text style={{ flexShrink: 1, color: colors.foreground, fontSize: 14, fontFamily: 'Inter_500Medium' }}>
                   {PATTERN_LABELS[p]}
                 </Text>
               </View>
@@ -574,6 +653,24 @@ export default function SettingsScreen() {
                 >
                   <Feather name="trash-2" size={18} color={count > 0 ? colors.muted : colors.mutedForeground} />
                 </Pressable>
+              </View>
+
+              <View style={[styles.showRow, { borderTopColor: colors.border }]}>
+                <Text style={[styles.showLabel, { color: colors.foreground }]}>Show on Log screen</Text>
+                <Switch
+                  testID={`movement-show-${movement.id}`}
+                  accessibilityLabel={`Show ${movement.name} on Log screen`}
+                  value={!movement.hidden}
+                  onValueChange={(value) => {
+                    setMovementHidden(movement.id, !value).catch((cause: unknown) => {
+                      Alert.alert(
+                        'Could not update movement',
+                        cause instanceof Error ? cause.message : 'Unknown error',
+                      );
+                    });
+                  }}
+                  trackColor={{ false: colors.secondary, true: color }}
+                />
               </View>
 
               {editing && (
@@ -840,24 +937,25 @@ const styles = StyleSheet.create({
   intervalBtnText: { fontSize: 14, fontFamily: 'Inter_600SemiBold' },
   reminderDivider: { height: StyleSheet.hairlineWidth, marginVertical: 2 },
   stopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  stopToggle: { flexDirection: 'row', gap: 4 },
-  stopToggleBtn: {
-    minWidth: 52,
-    height: 30,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 10,
-  },
-  stopTimeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 18 },
+  stopTimeRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   stopStepBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stopTimeText: { fontSize: 22, fontFamily: 'Inter_700Bold', minWidth: 110, textAlign: 'center' },
+  stopTimeText: { fontSize: 17, fontFamily: 'Inter_700Bold', minWidth: 86, textAlign: 'center' },
+  showRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    marginLeft: 5,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  showLabel: { fontSize: 14, fontFamily: 'Inter_500Medium' },
   patternGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',

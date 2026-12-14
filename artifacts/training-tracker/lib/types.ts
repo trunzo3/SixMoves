@@ -24,6 +24,8 @@ export interface Movement {
   pattern: Pattern;
   createdAt: string; // ISO datetime
   defaultLoad?: Load;
+  /** Hidden movements are left out of the Log screen grid only; their sets still count everywhere. */
+  hidden: boolean;
 }
 
 /**

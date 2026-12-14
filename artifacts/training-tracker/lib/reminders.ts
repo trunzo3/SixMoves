@@ -8,24 +8,25 @@ export type ReminderInterval = (typeof REMINDER_INTERVALS)[number];
 export interface ReminderSettings {
   enabled: boolean;
   intervalMinutes: ReminderInterval;
-  /** Minutes after local midnight when reminders stop for the day, or null for no stop time. */
-  stopAtMinutes: number | null;
-  /** ISO time reminders were last turned on; the countdown starts here until a set is logged. */
-  enabledAt: string | null;
+  /** Daily window, in minutes after local midnight. Start is always earlier than stop. */
+  startAtMinutes: number;
+  stopAtMinutes: number;
+  /** When false, no reminders on Saturday or Sunday. */
+  weekends: boolean;
 }
 
 export const DEFAULT_REMINDER_SETTINGS: ReminderSettings = {
   enabled: false,
   intervalMinutes: 45,
-  stopAtMinutes: null,
-  enabledAt: null,
+  startAtMinutes: 7 * 60,
+  stopAtMinutes: 18 * 60,
+  weekends: false,
 };
-
-/** Default "Stop at" time when the user first turns it on: 9:00 PM. */
-export const DEFAULT_STOP_AT_MINUTES = 21 * 60;
 
 /** Hard cap on pending reminders; iOS allows 64 per app. */
 const MAX_PENDING = 40;
+/** How many days ahead to look for allowed days (covers any weekday/weekend mix). */
+const LOOKAHEAD_DAYS = 14;
 const REMINDER_KIND = 'sixmoves-reminder';
 
 export const isNotificationPlatform = Platform.OS !== 'web';
@@ -40,58 +41,86 @@ export function formatClockMinutes(minutes: number): string {
   return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
-/** The first moment at or after `from` whose local clock time equals `stopAtMinutes`. */
-function nextStopAfter(from: Date, stopAtMinutes: number): Date {
-  const stop = new Date(from);
-  stop.setHours(Math.floor(stopAtMinutes / 60), stopAtMinutes % 60, 0, 0);
-  if (stop.getTime() <= from.getTime()) stop.setDate(stop.getDate() + 1);
-  return stop;
+function atClock(day: Date, minutes: number): Date {
+  const date = new Date(day);
+  date.setHours(Math.floor(minutes / 60), minutes % 60, 0, 0);
+  return date;
 }
 
-/** True when the "Stop at" time has passed since reminders were turned on, so the toggle should switch off. */
-export function stopTimeReached(settings: ReminderSettings, now: Date = new Date()): boolean {
-  if (!settings.enabled || settings.stopAtMinutes === null || !settings.enabledAt) return false;
-  const stop = nextStopAfter(new Date(settings.enabledAt), settings.stopAtMinutes);
-  return now.getTime() >= stop.getTime();
+function isAllowedDay(settings: ReminderSettings, day: Date): boolean {
+  const weekday = day.getDay();
+  return settings.weekends || (weekday !== 0 && weekday !== 6);
+}
+
+/** The window [start, stop) on each allowed day, starting with today. */
+function upcomingWindows(settings: ReminderSettings, now: Date): Array<{ start: Date; stop: Date }> {
+  const windows: Array<{ start: Date; stop: Date }> = [];
+  for (let offset = 0; offset < LOOKAHEAD_DAYS; offset += 1) {
+    const day = new Date(now);
+    day.setHours(0, 0, 0, 0);
+    day.setDate(day.getDate() + offset);
+    if (!isAllowedDay(settings, day)) continue;
+    windows.push({
+      start: atClock(day, settings.startAtMinutes),
+      stop: atClock(day, settings.stopAtMinutes),
+    });
+  }
+  return windows;
 }
 
 /**
- * Reminder fire times: every interval after the countdown anchor (the later of the
- * last current-time log and the moment reminders were turned on), from now until
- * the stop time or the end of today, whichever comes first.
+ * Reminder fire times across today and the following allowed days, up to MAX_PENDING.
+ * Each allowed day starts at the start time and repeats every interval until the stop time.
+ * A live log inside a window restarts that day's countdown: the next reminder is one
+ * interval after the log.
  */
 export function computeReminderTimes(
   settings: ReminderSettings,
   lastLoggedAt: string | null,
   now: Date = new Date(),
 ): Date[] {
-  if (!settings.enabled || !settings.enabledAt) return [];
+  if (!settings.enabled) return [];
   const intervalMs = settings.intervalMinutes * 60_000;
-  const anchor = Math.max(
-    new Date(settings.enabledAt).getTime(),
-    lastLoggedAt ? new Date(lastLoggedAt).getTime() : 0,
-  );
-
-  const endOfDay = new Date(now);
-  endOfDay.setHours(24, 0, 0, 0);
-  let end = endOfDay.getTime();
-  if (settings.stopAtMinutes !== null) {
-    const stop = nextStopAfter(new Date(settings.enabledAt), settings.stopAtMinutes);
-    end = Math.min(end, stop.getTime());
-  }
-
-  let next = anchor + intervalMs;
-  if (next <= now.getTime()) {
-    const missed = Math.floor((now.getTime() - anchor) / intervalMs);
-    next = anchor + (missed + 1) * intervalMs;
-  }
-
+  const lastLog = lastLoggedAt ? new Date(lastLoggedAt).getTime() : null;
   const times: Date[] = [];
-  while (next <= end && times.length < MAX_PENDING) {
-    times.push(new Date(next));
-    next += intervalMs;
+
+  for (const window of upcomingWindows(settings, now)) {
+    const startMs = window.start.getTime();
+    const stopMs = window.stop.getTime();
+    let next = startMs;
+    if (lastLog !== null && lastLog >= startMs && lastLog < stopMs) next = lastLog + intervalMs;
+    // Skip times already past without drifting off the countdown.
+    if (next <= now.getTime()) {
+      const missed = Math.floor((now.getTime() - next) / intervalMs) + 1;
+      next += missed * intervalMs;
+    }
+    while (next < stopMs && times.length < MAX_PENDING) {
+      times.push(new Date(next));
+      next += intervalMs;
+    }
+    if (times.length >= MAX_PENDING) break;
   }
   return times;
+}
+
+export type ReminderStatus =
+  | { state: 'off' }
+  | { state: 'active' }
+  | { state: 'paused'; resumesAt: Date; sameDay: boolean };
+
+/** Whether reminders are off, inside today's window, or paused until the next window opens. */
+export function getReminderStatus(settings: ReminderSettings, now: Date = new Date()): ReminderStatus {
+  if (!settings.enabled) return { state: 'off' };
+  for (const window of upcomingWindows(settings, now)) {
+    if (now.getTime() >= window.stop.getTime()) continue;
+    if (now.getTime() >= window.start.getTime()) return { state: 'active' };
+    return {
+      state: 'paused',
+      resumesAt: window.start,
+      sameDay: window.start.toDateString() === now.toDateString(),
+    };
+  }
+  return { state: 'off' };
 }
 
 /** Ensures alert, sound, and badge permission. Asks only if iOS still allows asking. */

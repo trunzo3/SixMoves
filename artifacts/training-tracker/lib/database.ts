@@ -14,6 +14,13 @@ import {
   type ReminderSettings,
 } from '@/lib/reminders';
 
+/** Which celebrations already fired on a given local date (YYYY-MM-DD). */
+export interface CelebrationState {
+  date: string;
+  movementIds: string[];
+  all: boolean;
+}
+
 const DATABASE_NAME = 'distributed-training-tracker.db';
 const MOVEMENTS_KEY = 'dtt.movements.v1';
 const SETS_KEY = 'dtt.sets.v1';
@@ -28,6 +35,7 @@ interface MovementRow {
   created_at: string;
   default_load_kind: string | null;
   default_load_value: string | null;
+  hidden: number;
 }
 
 interface SetRow {
@@ -56,6 +64,7 @@ export interface DatabaseSnapshot {
   lastMovementId: string | null;
   appearance: 'light' | 'dark' | 'system';
   reminders: ReminderSettings;
+  celebrations: CelebrationState | null;
 }
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -64,6 +73,7 @@ let writeTail: Promise<void> = Promise.resolve();
 
 const APPEARANCE_META_KEY = 'theme_preference';
 const REMINDERS_META_KEY = 'reminder_settings';
+const CELEBRATIONS_META_KEY = 'celebrations_today';
 
 function database(): Promise<SQLite.SQLiteDatabase> {
   databasePromise ??= SQLite.openDatabaseAsync(DATABASE_NAME);
@@ -93,6 +103,7 @@ function movementFromRow(row: MovementRow): Movement {
     name: row.name,
     pattern: row.pattern as Pattern,
     createdAt: row.created_at,
+    hidden: row.hidden !== 0,
     ...(defaultLoad ? { defaultLoad } : {}),
   };
 }
@@ -156,6 +167,11 @@ async function createSchema(db: SQLite.SQLiteDatabase): Promise<void> {
       ON sets(movement_id, load_kind, load_value, performed_at);
     CREATE INDEX IF NOT EXISTS idx_movements_pattern ON movements(pattern);
   `);
+  // Added in 1.1 build 4. Existing installs gain the column with every movement visible.
+  const movementColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(movements)');
+  if (!movementColumns.some((column) => column.name === 'hidden')) {
+    await db.execAsync('ALTER TABLE movements ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0');
+  }
 }
 
 function parseArray(value: string | null): unknown[] {
@@ -288,7 +304,8 @@ async function migrateLegacyStorage(db: SQLite.SQLiteDatabase): Promise<void> {
 }
 
 async function readSnapshot(db: SQLite.SQLiteDatabase): Promise<DatabaseSnapshot> {
-  const [movementRows, setRows, bandRows, lastRow, appearanceRow, remindersRow] = await Promise.all([
+  const [movementRows, setRows, bandRows, lastRow, appearanceRow, remindersRow, celebrationsRow] =
+    await Promise.all([
     db.getAllAsync<MovementRow>('SELECT * FROM movements ORDER BY created_at, rowid'),
     db.getAllAsync<SetRow>('SELECT * FROM sets ORDER BY performed_at, id'),
     db.getAllAsync<BandRow>('SELECT * FROM bands ORDER BY created_at, id'),
@@ -303,6 +320,10 @@ async function readSnapshot(db: SQLite.SQLiteDatabase): Promise<DatabaseSnapshot
     db.getFirstAsync<{ value: string }>(
       'SELECT value FROM app_metadata WHERE key = ?',
       REMINDERS_META_KEY,
+    ),
+    db.getFirstAsync<{ value: string }>(
+      'SELECT value FROM app_metadata WHERE key = ?',
+      CELEBRATIONS_META_KEY,
     ),
   ]);
 
@@ -322,25 +343,55 @@ async function readSnapshot(db: SQLite.SQLiteDatabase): Promise<DatabaseSnapshot
     lastMovementId: lastRow?.value ?? movementRows[0]?.id ?? null,
     appearance,
     reminders: parseReminderSettings(remindersRow?.value),
+    celebrations: parseCelebrations(celebrationsRow?.value),
   };
+}
+
+function parseCelebrations(raw: string | undefined): CelebrationState | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<CelebrationState>;
+    if (typeof parsed.date !== 'string') return null;
+    return {
+      date: parsed.date,
+      movementIds: Array.isArray(parsed.movementIds)
+        ? parsed.movementIds.filter((id): id is string => typeof id === 'string')
+        : [],
+      all: parsed.all === true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function isClockMinutes(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < 24 * 60;
 }
 
 function parseReminderSettings(raw: string | undefined): ReminderSettings {
   if (!raw) return DEFAULT_REMINDER_SETTINGS;
   try {
-    const parsed = JSON.parse(raw) as Partial<ReminderSettings>;
+    // Older saves had { enabled, intervalMinutes, stopAtMinutes: number | null, enabledAt }.
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
     const interval = Number(parsed.intervalMinutes);
-    const stop = parsed.stopAtMinutes;
+    let start = isClockMinutes(parsed.startAtMinutes)
+      ? parsed.startAtMinutes
+      : DEFAULT_REMINDER_SETTINGS.startAtMinutes;
+    let stop = isClockMinutes(parsed.stopAtMinutes)
+      ? parsed.stopAtMinutes
+      : DEFAULT_REMINDER_SETTINGS.stopAtMinutes;
+    if (start >= stop) {
+      start = DEFAULT_REMINDER_SETTINGS.startAtMinutes;
+      stop = DEFAULT_REMINDER_SETTINGS.stopAtMinutes;
+    }
     return {
       enabled: parsed.enabled === true,
       intervalMinutes: isReminderInterval(interval)
         ? interval
         : DEFAULT_REMINDER_SETTINGS.intervalMinutes,
-      stopAtMinutes:
-        typeof stop === 'number' && Number.isInteger(stop) && stop >= 0 && stop < 24 * 60
-          ? stop
-          : null,
-      enabledAt: typeof parsed.enabledAt === 'string' ? parsed.enabledAt : null,
+      startAtMinutes: start,
+      stopAtMinutes: stop,
+      weekends: parsed.weekends === true,
     };
   } catch {
     return DEFAULT_REMINDER_SETTINGS;
@@ -374,14 +425,15 @@ async function insertMovement(db: SQLite.SQLiteDatabase, movement: Movement): Pr
   const [kind, value] = serializeLoad(movement.defaultLoad);
   await db.runAsync(
     `INSERT INTO movements
-      (id, name, pattern, created_at, default_load_kind, default_load_value)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+      (id, name, pattern, created_at, default_load_kind, default_load_value, hidden)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
     movement.id,
     movement.name,
     movement.pattern,
     movement.createdAt,
     kind,
     value,
+    movement.hidden ? 1 : 0,
   );
 }
 
@@ -396,6 +448,17 @@ export function persistMovementDefault(id: string, load?: Load): Promise<void> {
       'UPDATE movements SET default_load_kind = ?, default_load_value = ? WHERE id = ?',
       kind,
       value,
+      id,
+    );
+    if (result.changes === 0) throw new Error('Movement not found');
+  });
+}
+
+export function persistMovementHidden(id: string, hidden: boolean): Promise<void> {
+  return enqueueWrite(async (db) => {
+    const result = await db.runAsync(
+      'UPDATE movements SET hidden = ? WHERE id = ?',
+      hidden ? 1 : 0,
       id,
     );
     if (result.changes === 0) throw new Error('Movement not found');
@@ -538,6 +601,16 @@ export function persistReminderSettings(settings: ReminderSettings): Promise<voi
       'INSERT OR REPLACE INTO app_metadata (key, value) VALUES (?, ?)',
       REMINDERS_META_KEY,
       JSON.stringify(settings),
+    );
+  });
+}
+
+export function persistCelebrations(state: CelebrationState): Promise<void> {
+  return enqueueWrite(async (db) => {
+    await db.runAsync(
+      'INSERT OR REPLACE INTO app_metadata (key, value) VALUES (?, ?)',
+      CELEBRATIONS_META_KEY,
+      JSON.stringify(state),
     );
   });
 }

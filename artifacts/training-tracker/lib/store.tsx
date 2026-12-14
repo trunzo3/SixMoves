@@ -16,6 +16,9 @@ import {
   persistAppearance,
   persistMovement,
   persistMovementDefault,
+  persistMovementHidden,
+  persistCelebrations,
+  type CelebrationState,
   persistReminderSettings,
   persistSet,
   persistSetPatch,
@@ -36,7 +39,6 @@ import {
   clearBadge,
   ensureReminderPermission,
   rebuildReminders,
-  stopTimeReached,
   type ReminderInterval,
   type ReminderSettings,
 } from '@/lib/reminders';
@@ -56,6 +58,7 @@ function seedMovements(): Movement[] {
     name,
     pattern,
     createdAt: now,
+    hidden: false,
   }));
 }
 
@@ -70,6 +73,7 @@ interface TrainingState {
   addMovement: (name: string, pattern: Pattern, defaultLoad?: Load) => Promise<Movement | null>;
   deleteMovement: (id: string) => Promise<boolean>;
   updateMovementDefaultLoad: (id: string, defaultLoad?: Load) => Promise<void>;
+  setMovementHidden: (id: string, hidden: boolean) => Promise<void>;
   addBand: (name: string) => Promise<ResistanceBand | null>;
   deleteBand: (id: string) => Promise<boolean>;
   logSet: (input: {
@@ -88,7 +92,23 @@ interface TrainingState {
   /** Returns false when notification permission is denied (reminders stay off). */
   setRemindersEnabled: (enabled: boolean) => Promise<boolean>;
   setReminderInterval: (minutes: ReminderInterval) => Promise<void>;
-  setReminderStopAt: (minutes: number | null) => Promise<void>;
+  /** Start must stay earlier than stop; callers clamp before calling. */
+  setReminderWindow: (startAtMinutes: number, stopAtMinutes: number) => Promise<void>;
+  setReminderWeekends: (weekends: boolean) => Promise<void>;
+  /** Celebrations already shown today (resets each local day). */
+  celebrationsToday: CelebrationState;
+  recordCelebration: (input: { movementId?: string; all?: boolean }) => Promise<void>;
+}
+
+/** Local calendar date as YYYY-MM-DD. */
+export function localDateKey(date: Date = new Date()): string {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function emptyCelebrations(): CelebrationState {
+  return { date: localDateKey(), movementIds: [], all: false };
 }
 
 function latestLoggedAt(sets: SetEntry[]): string | null {
@@ -119,6 +139,8 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
   const [reminders, setRemindersState] = useState<ReminderSettings>(DEFAULT_REMINDER_SETTINGS);
   const [reminderPermissionDenied, setReminderPermissionDenied] = useState(false);
   const remindersRef = useRef<ReminderSettings>(DEFAULT_REMINDER_SETTINGS);
+  const [celebrations, setCelebrations] = useState<CelebrationState>(emptyCelebrations);
+  const celebrationsRef = useRef<CelebrationState>(celebrations);
 
   const commitReminders = useCallback(async (next: ReminderSettings) => {
     await persistReminderSettings(next);
@@ -126,17 +148,10 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     setRemindersState(next);
   }, []);
 
-  /** App open / settings change: switch off at the stop time, otherwise rebuild the queue. */
+  /** Rebuilds the pending reminder queue from the current settings and the latest live log. */
   const syncReminders = useCallback(async () => {
-    const current = remindersRef.current;
-    if (stopTimeReached(current)) {
-      await commitReminders({ ...current, enabled: false });
-      await rebuildReminders(remindersRef.current, null);
-      await clearBadge();
-      return;
-    }
-    await rebuildReminders(current, latestLoggedAt(setsRef.current));
-  }, [commitReminders]);
+    await rebuildReminders(remindersRef.current, latestLoggedAt(setsRef.current));
+  }, []);
 
   const commitMovements = useCallback((next: Movement[]) => {
     movementsRef.current = next;
@@ -163,6 +178,10 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
         setAppearanceState(snapshot.appearance);
         remindersRef.current = snapshot.reminders;
         setRemindersState(snapshot.reminders);
+        if (snapshot.celebrations && snapshot.celebrations.date === localDateKey()) {
+          celebrationsRef.current = snapshot.celebrations;
+          setCelebrations(snapshot.celebrations);
+        }
         setReady(true);
       })
       .catch((cause: unknown) => {
@@ -189,18 +208,6 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     return () => subscription.remove();
   }, [ready, error, syncReminders]);
 
-  // While the app stays open, flip the toggle off when the stop time arrives.
-  useEffect(() => {
-    if (!reminders.enabled || reminders.stopAtMinutes === null || !reminders.enabledAt) return;
-    const stop = new Date(reminders.enabledAt);
-    stop.setHours(Math.floor(reminders.stopAtMinutes / 60), reminders.stopAtMinutes % 60, 0, 0);
-    if (stop.getTime() <= new Date(reminders.enabledAt).getTime()) stop.setDate(stop.getDate() + 1);
-    const delay = Math.max(0, stop.getTime() - Date.now()) + 500;
-    if (delay > 2 ** 31 - 1) return;
-    const timer = setTimeout(() => void syncReminders().catch(reportReminderError), delay);
-    return () => clearTimeout(timer);
-  }, [reminders, syncReminders]);
-
   const setRemindersEnabled = useCallback(
     async (enabled: boolean): Promise<boolean> => {
       if (enabled) {
@@ -210,11 +217,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
           return false;
         }
         setReminderPermissionDenied(false);
-        await commitReminders({
-          ...remindersRef.current,
-          enabled: true,
-          enabledAt: new Date().toISOString(),
-        });
+        await commitReminders({ ...remindersRef.current, enabled: true });
       } else {
         await commitReminders({ ...remindersRef.current, enabled: false });
       }
@@ -233,18 +236,48 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     [commitReminders, syncReminders],
   );
 
-  const setReminderStopAt = useCallback(
-    async (minutes: number | null): Promise<void> => {
-      const current = remindersRef.current;
-      // Measure the new stop time from now, so moving it never switches reminders off retroactively.
-      await commitReminders({
-        ...current,
-        stopAtMinutes: minutes,
-        enabledAt: current.enabled ? new Date().toISOString() : current.enabledAt,
-      });
+  const setReminderWindow = useCallback(
+    async (startAtMinutes: number, stopAtMinutes: number): Promise<void> => {
+      if (startAtMinutes >= stopAtMinutes) throw new Error('Start must be earlier than stop.');
+      await commitReminders({ ...remindersRef.current, startAtMinutes, stopAtMinutes });
       await syncReminders();
     },
     [commitReminders, syncReminders],
+  );
+
+  const setReminderWeekends = useCallback(
+    async (weekends: boolean): Promise<void> => {
+      await commitReminders({ ...remindersRef.current, weekends });
+      await syncReminders();
+    },
+    [commitReminders, syncReminders],
+  );
+
+  const recordCelebration = useCallback(
+    async (input: { movementId?: string; all?: boolean }): Promise<void> => {
+      const today = localDateKey();
+      const current =
+        celebrationsRef.current.date === today ? celebrationsRef.current : emptyCelebrations();
+      const next: CelebrationState = {
+        date: today,
+        movementIds:
+          input.movementId && !current.movementIds.includes(input.movementId)
+            ? [...current.movementIds, input.movementId]
+            : current.movementIds,
+        all: current.all || input.all === true,
+      };
+      celebrationsRef.current = next;
+      setCelebrations(next);
+      await persistCelebrations(next);
+    },
+    [],
+  );
+
+  const todayKey = localDateKey();
+  const celebrationsToday = useMemo<CelebrationState>(
+    () =>
+      celebrations.date === todayKey ? celebrations : { date: todayKey, movementIds: [], all: false },
+    [celebrations, todayKey],
   );
 
   const setLastMovementId = useCallback(async (id: string | null): Promise<void> => {
@@ -266,6 +299,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
         name: trimmed,
         pattern,
         createdAt: new Date().toISOString(),
+        hidden: false,
         ...(defaultLoad ? { defaultLoad } : {}),
       };
       await persistMovement(movement);
@@ -293,6 +327,18 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
           const { defaultLoad: _previous, ...withoutDefault } = movement;
           return defaultLoad ? { ...withoutDefault, defaultLoad } : withoutDefault;
         }),
+      );
+    },
+    [commitMovements],
+  );
+
+  const setMovementHidden = useCallback(
+    async (id: string, hidden: boolean): Promise<void> => {
+      await persistMovementHidden(id, hidden);
+      commitMovements(
+        movementsRef.current.map((movement) =>
+          movement.id === id ? { ...movement, hidden } : movement,
+        ),
       );
     },
     [commitMovements],
@@ -394,7 +440,11 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       reminderPermissionDenied,
       setRemindersEnabled,
       setReminderInterval,
-      setReminderStopAt,
+      setReminderWindow,
+      setReminderWeekends,
+      celebrationsToday,
+      recordCelebration,
+      setMovementHidden,
     }),
     [
       ready,
@@ -418,7 +468,11 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       reminderPermissionDenied,
       setRemindersEnabled,
       setReminderInterval,
-      setReminderStopAt,
+      setReminderWindow,
+      setReminderWeekends,
+      celebrationsToday,
+      recordCelebration,
+      setMovementHidden,
     ],
   );
 

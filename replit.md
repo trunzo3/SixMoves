@@ -36,7 +36,10 @@ A single-user iPhone app (Expo) for logging short sets of exercise scattered thr
 - Reports isolate period data locally (7/28 day sliding windows, hourly 24-hour overlap, and Mon-Sun pattern coverage).
 - Load is either pounds or a named resistance band. Movement defaults only prefill the logger; the chosen load is copied onto each set so later default changes never rewrite history.
 - Resistance-band names are managed on the Settings screen and stored separately from historical set load values.
-- Interval reminders are local one-off date-trigger notifications (never repeating). The countdown anchor is the later of the last current-time log (`loggedAt`) and when reminders were turned on; the queue is rebuilt (cancel all, then schedule up to the stop time or midnight, max 40) only on a current-time log, app open/foreground, the toggle, or an interval/stop-time change — never on set edits, backdating, or deletes. Reminder settings are a JSON value in SQLite `app_metadata` (`reminder_settings`). Content is fixed: "Time for a set" / "Get up and do a set.", default sound, badge 1, interruption level time-sensitive. Badge clears on app open and on logging.
+- Interval reminders are local one-off date-trigger notifications (never repeating). Settings: on/off, interval, daily window start–stop (start always before stop, default 7:00 AM–6:00 PM), weekends (default off). No auto-off. Each allowed day starts at the start time and repeats every interval until stop; a current-time log (`loggedAt`) inside a window restarts that window's countdown. The queue is rebuilt (cancel all, then schedule across upcoming allowed days, max 40) only on a current-time log, app open/foreground, or a settings change — never on set edits, backdating, or deletes. Reminder settings are a JSON value in SQLite `app_metadata` (`reminder_settings`); older shapes migrate to defaults. Content is fixed: "Time for a set" / "Get up and do a set.", default sound, badge 1, time-sensitive. Badge clears on app open and on logging. The Log pill opens Settings → Reminders.
+- Movements have a `hidden` flag: hidden movements leave only the Log grid; Trends, CSV, Today list, and Settings still show them.
+- "Last time" for a movement = its total reps on the most recent earlier day that has sets of it. Done = today > last time. No yesterday-at-this-time comparison.
+- Celebrations fire only on a live log: one per movement per day when it becomes done, plus one "all movements" overlay per day when every visible movement with a target (≥2) is done. What fired is stored per local date in `app_metadata` (`celebrations_today`). Confetti is pure JS Animated; Reduce Motion skips confetti only.
 - Notification permission is requested only when the user first turns reminders on, never at launch.
 - Phase 2 Progress series must group by movement and distinct load. Bodyweight, each pounds value, and each named band are separate series.
 
@@ -53,7 +56,7 @@ A single-user iPhone app (Expo) for logging short sets of exercise scattered thr
 
 ## Product
 
-Version 1.1 (built, build 3 adds interval reminders: on/off pill at the top of Log, interval and optional daily stop time in Settings): Log screen scrolls and lists today's sets (newest first, tap to edit, new row flashes in its pattern color); header total reads "N reps today"; each movement tile shows "N today" (name drops to one line when shown so tiles keep their size).
+Version 1.1 (built; build 3 added interval reminders; build 4 adds hidden movements, plain pattern names, reminder start/stop window and weekends, last-time progress, celebrations): Log screen scrolls and lists today's sets (newest first, tap to edit, new row flashes in its pattern color); header total reads "N reps today"; each movement tile shows "N today" (name drops to one line when shown so tiles keep their size).
 Phase 1 (built): fast two-tap set logging from a fixed movement grid, prefilled last reps and optional default loads, chronological today view with running rep total, user-defined movements/bands, CSV export.
 Phase 2 (deliberately deferred by user): heavy-session toggle, benchmarks, two targets, reports.
 
