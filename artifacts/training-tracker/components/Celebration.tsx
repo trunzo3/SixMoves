@@ -157,7 +157,7 @@ export function MovementConfetti({ x, y, color }: { x: number; y: number; color:
 const BIG_DURATION_MS = 3000;
 
 /**
- * Full-screen "beat last time on every movement" message with confetti from both
+ * Full-screen "every movement done today" message with confetti from both
  * lower corners. Fades after ~3s, or right away on tap.
  */
 export function AllMovementsCelebration({
@@ -214,7 +214,7 @@ export function AllMovementsCelebration({
           onPress={close}
         >
           <MaterialCommunityIcons name="trophy" size={72} color="#f2c94c" />
-          <Text style={styles.overlayTitle}>You beat last time on every movement</Text>
+          <Text style={styles.overlayTitle}>Every movement done today</Text>
           <Text style={styles.overlaySubtitle}>Tap anywhere to keep going</Text>
         </Pressable>
         {visible && !reduceMotion && sources.length > 0 && (

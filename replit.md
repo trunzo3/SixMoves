@@ -38,8 +38,9 @@ A single-user iPhone app (Expo) for logging short sets of exercise scattered thr
 - Resistance-band names are managed on the Settings screen and stored separately from historical set load values.
 - Interval reminders are local one-off date-trigger notifications (never repeating). Settings: on/off, interval, daily window start–stop (start always before stop, default 7:00 AM–6:00 PM), weekends (default off). No auto-off. Each allowed day starts at the start time and repeats every interval until stop; a current-time log (`loggedAt`) inside a window restarts that window's countdown. The queue is rebuilt (cancel all, then schedule across upcoming allowed days, max 40) only on a current-time log, app open/foreground, or a settings change — never on set edits, backdating, or deletes. Reminder settings are a JSON value in SQLite `app_metadata` (`reminder_settings`); older shapes migrate to defaults. Content is fixed: "Time for a set" / "Get up and do a set.", default sound, badge 1, time-sensitive. Badge clears on app open and on logging. The Log pill opens Settings → Reminders.
 - Movements have a `hidden` flag: hidden movements leave only the Log grid; Trends, CSV, Today list, and Settings still show them.
-- "Last time" for a movement = its total reps on the most recent earlier day that has sets of it. Done = today > last time. No yesterday-at-this-time comparison.
-- Celebrations fire only on a live log: one per movement per day when it becomes done, plus one "all movements" overlay per day when every visible movement with a target (≥2) is done. What fired is stored per local date in `app_metadata` (`celebrations_today`). Confetti is pure JS Animated; Reduce Motion skips confetti only.
+- Progress design philosophy: reward starting, returning, and improving. A missed day creates an easy chance to come back. A light day creates an easy chance to improve. Neither creates a debt.
+- Each movement is in exactly one mode per local calendar day: **First time** (no sets before today; done at 1 rep), **Welcome back** (has history, 0 reps yesterday; done at 1 rep), or **Beat yesterday** (reps yesterday > 0; done when today > yesterday, toGo = yesterday − today + 1, over = today − yesterday). "Yesterday" is exactly the previous calendar day.
+- Celebrations fire only on a live log: one per movement per day when it becomes done, plus one "Every movement done today" overlay per day when every movement visible on the Log screen (≥2) is done. The flash names the completed mode ("First time!", "Welcome back!", "Beat yesterday!"). What fired is stored per local date in `app_metadata` (`celebrations_today`). Confetti is pure JS Animated; Reduce Motion skips confetti only.
 - Notification permission is requested only when the user first turns reminders on, never at launch.
 - Phase 2 Progress series must group by movement and distinct load. Bodyweight, each pounds value, and each named band are separate series.
 
@@ -56,7 +57,7 @@ A single-user iPhone app (Expo) for logging short sets of exercise scattered thr
 
 ## Product
 
-Version 1.1 (built; build 3 added interval reminders; build 4 adds hidden movements, plain pattern names, reminder start/stop window and weekends, last-time progress, celebrations): Log screen scrolls and lists today's sets (newest first, tap to edit, new row flashes in its pattern color); header total reads "N reps today"; each movement tile shows "N today" (name drops to one line when shown so tiles keep their size).
+Version 1.1 (built; build 3 added interval reminders; build 4 added hidden movements, plain pattern names, reminder start/stop window and weekends, celebrations; build 6 replaces last-time progress with first time / welcome back / beat yesterday): Log screen scrolls and lists today's sets (newest first, tap to edit, new row flashes in its pattern color); header total reads "N reps today"; each movement tile shows "N today" (name drops to one line when shown so tiles keep their size).
 Phase 1 (built): fast two-tap set logging from a fixed movement grid, prefilled last reps and optional default loads, chronological today view with running rep total, user-defined movements/bands, CSV export.
 Phase 2 (deliberately deferred by user): heavy-session toggle, benchmarks, two targets, reports.
 
@@ -64,7 +65,7 @@ Phase 2 (deliberately deferred by user): heavy-session toggle, benchmarks, two t
 
 - Build logging first and stop — user wants to use it for a week before the rest exists.
 - No exercise library, no coaching, no goal system beyond the two specified targets, no accounts/sync.
-- The beat-last-time celebrations (flash, haptics, confetti, full-screen message) and the finished-button style are intentional features.
+- The progress celebrations (flash, haptics, confetti, full-screen message) and the finished-button style are intentional features.
 
 ## Gotchas
 

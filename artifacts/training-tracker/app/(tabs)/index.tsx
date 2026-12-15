@@ -17,7 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { PATTERN_COLORS, PATTERNS } from '@/constants/patterns';
 import { useColors } from '@/hooks/useColors';
-import { localDateKey, useTraining } from '@/lib/store';
+import { useTraining } from '@/lib/store';
 import { getLocalMidnight, addDays } from '@/lib/calendar';
 import { formatClockMinutes, getReminderStatus } from '@/lib/reminders';
 import { AllMovementsCelebration, MovementConfetti } from '@/components/Celebration';
@@ -27,33 +27,63 @@ import { SetRow } from '@/components/SetRow';
 const RIR_VALUES: SetEntry['rir'][] = [0, 1, 2, 3, 4];
 type LoadMode = 'pounds' | 'band';
 
+type ProgressMode = 'first' | 'welcome' | 'beat';
+
 interface Progress {
+  mode: ProgressMode;
   today: number;
-  /** Total reps on the most recent earlier day with this movement; null = no target. */
-  lastTime: number | null;
-  toGo: number;
   done: boolean;
+  /** Reps still needed to finish (1 for first time / welcome back). */
+  toGo: number;
+  /** Beat yesterday only: reps above yesterday's total. */
   over: number;
 }
 
-function progressFor(today: number, lastTime: number | null): Progress {
-  if (lastTime === null) return { today, lastTime, toGo: 0, done: false, over: 0 };
-  return {
-    today,
-    lastTime,
-    toGo: lastTime - today + 1,
-    done: today > lastTime,
-    over: today - lastTime,
-  };
+/**
+ * Three ways to finish a movement today:
+ * - first time: no sets before today; done at 1 rep.
+ * - welcome back: has history but none yesterday; done at 1 rep.
+ * - beat yesterday: done when today's reps exceed yesterday's.
+ */
+function progressFor(today: number, yesterday: number, hasHistory: boolean): Progress {
+  if (yesterday > 0) {
+    return {
+      mode: 'beat',
+      today,
+      done: today > yesterday,
+      toGo: yesterday - today + 1,
+      over: today - yesterday,
+    };
+  }
+  return { mode: hasHistory ? 'welcome' : 'first', today, done: today >= 1, toGo: 1, over: 0 };
 }
 
-function tileProgressText(progress: Progress): string | null {
-  if (progress.lastTime === null) return progress.today > 0 ? `${progress.today} today` : null;
-  if (progress.done) return `Done · +${progress.over}`;
-  return progress.today > 0
-    ? `${progress.today} today · ${progress.toGo} to go`
-    : `${progress.toGo} to go`;
+function tileProgressText(progress: Progress): string {
+  if (progress.mode === 'beat') {
+    if (progress.done) return `Done · +${progress.over}`;
+    return progress.today > 0
+      ? `${progress.today} today · ${progress.toGo} to go`
+      : `${progress.toGo} to go`;
+  }
+  if (!progress.done) return '1 to go';
+  return progress.mode === 'welcome' ? 'Done · welcome back' : 'Done · first time';
 }
+
+function headerProgressText(progress: Progress): string | null {
+  if (progress.done) {
+    if (progress.mode === 'beat') return `beat yesterday by ${progress.over}`;
+    return progress.mode === 'welcome' ? 'welcome back' : 'first time';
+  }
+  if (progress.mode === 'beat') return ` · ${progress.toGo} to beat yesterday`;
+  if (progress.mode === 'welcome') return ' · 1 to come back';
+  return null;
+}
+
+const CELEBRATION_TEXT: Record<ProgressMode, string> = {
+  first: 'First time!',
+  welcome: 'Welcome back!',
+  beat: 'Beat yesterday!',
+};
 
 function reminderPillText(status: ReturnType<typeof getReminderStatus>, intervalMinutes: number): string {
   if (status.state === 'off') return 'Reminders off';
@@ -146,20 +176,26 @@ export default function LogScreen() {
     todaySets.push(set);
     todayRepsByMovement.set(set.movementId, (todayRepsByMovement.get(set.movementId) ?? 0) + set.reps);
   }
-  // "Last time" per movement: total reps on the most recent earlier day with any set of it.
-  const lastTimeByMovement = new Map<string, { day: string; reps: number }>();
+  // Yesterday's reps (exactly the previous calendar day) and whether any history exists.
+  const yesterdayStart = addDays(todayMidnight, -1).getTime();
+  const yesterdayRepsByMovement = new Map<string, number>();
+  const hasHistory = new Set<string>();
   for (const set of sets) {
-    const performed = new Date(set.performedAt);
-    if (performed.getTime() >= todayStart) continue;
-    const day = localDateKey(performed);
-    const entry = lastTimeByMovement.get(set.movementId);
-    if (!entry || day > entry.day) lastTimeByMovement.set(set.movementId, { day, reps: set.reps });
-    else if (day === entry.day) entry.reps += set.reps;
+    const t = new Date(set.performedAt).getTime();
+    if (t >= todayStart) continue;
+    hasHistory.add(set.movementId);
+    if (t >= yesterdayStart) {
+      yesterdayRepsByMovement.set(
+        set.movementId,
+        (yesterdayRepsByMovement.get(set.movementId) ?? 0) + set.reps,
+      );
+    }
   }
   const progressOf = (id: string, extraToday = 0): Progress =>
     progressFor(
       (todayRepsByMovement.get(id) ?? 0) + extraToday,
-      lastTimeByMovement.get(id)?.reps ?? null,
+      yesterdayRepsByMovement.get(id) ?? 0,
+      hasHistory.has(id),
     );
   const selectedProgress = selected ? progressOf(selected.id) : null;
 
@@ -238,11 +274,11 @@ export default function LogScreen() {
       return;
     }
 
-    // Progress before this set, for the "beat last time" celebrations (live logs only).
+    // Progress before this set, for the celebrations (live logs only).
     const before = progressOf(selected.id);
     const after = progressOf(selected.id, reps);
-    const becameDone = before.lastTime !== null && !before.done && after.done;
-    const counted = visibleMovements.filter((movement) => lastTimeByMovement.has(movement.id));
+    const becameDone = !before.done && after.done;
+    const counted = visibleMovements;
     const allDoneAfter =
       counted.length >= 2 &&
       counted.some((movement) => movement.id === selected.id) &&
@@ -288,7 +324,7 @@ export default function LogScreen() {
           });
         }
       }
-      setFlashText(celebrating ? 'Beat last time!' : 'Logged');
+      setFlashText(celebrating ? CELEBRATION_TEXT[after.mode] : 'Logged');
       setLastLoggedId(logged.id);
       setFlashColor(PATTERN_COLORS[selected.pattern]);
       setMovementId(null);
@@ -402,9 +438,7 @@ export default function LogScreen() {
                   {selectedProgress.today}{' '}
                   <Text style={[styles.headerUnit, { color: colors.mutedForeground }]}>
                     reps today
-                    {selectedProgress.lastTime !== null && !selectedProgress.done
-                      ? ` · ${selectedProgress.toGo} to beat last time`
-                      : ''}
+                    {!selectedProgress.done ? (headerProgressText(selectedProgress) ?? '') : ''}
                   </Text>
                 </Text>
                 {selectedProgress.done && (
@@ -412,7 +446,7 @@ export default function LogScreen() {
                     <Text style={[styles.headerUnit, { color: colors.mutedForeground }]}>·</Text>
                     <Feather name="check-circle" size={15} color={patternColor} />
                     <Text style={[styles.headerUnit, { color: patternColor }]}>
-                      beat last time by {selectedProgress.over}
+                      {headerProgressText(selectedProgress)}
                     </Text>
                   </View>
                 )}
@@ -597,20 +631,18 @@ export default function LogScreen() {
                     </View>
                   ) : (
                     <Text
-                      style={[styles.movementName, subtitle !== null && styles.movementNameWithToday]}
-                      numberOfLines={subtitle !== null ? 1 : 2}
+                      style={[styles.movementName, styles.movementNameWithToday]}
+                      numberOfLines={1}
                     >
                       {movement.name}
                     </Text>
                   )}
-                  {subtitle !== null && (
-                    <Text
-                      style={[styles.movementToday, progress.done && { color }]}
-                      numberOfLines={1}
-                    >
-                      {subtitle}
-                    </Text>
-                  )}
+                  <Text
+                    style={[styles.movementToday, progress.done && { color }]}
+                    numberOfLines={1}
+                  >
+                    {subtitle}
+                  </Text>
                 </Pressable>
               );
             })}
