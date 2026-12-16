@@ -20,7 +20,7 @@ A single-user iPhone app (Expo) for logging short sets of exercise scattered thr
 - `artifacts/training-tracker/lib/store.tsx` — TrainingProvider context, serialized mutations, and seed movements
 - `artifacts/training-tracker/constants/patterns.ts` — the six fixed movement patterns and their colors
 - `artifacts/training-tracker/lib/csv.ts` — raw CSV export of all set rows
-- `artifacts/training-tracker/lib/calendar.ts` — date math and reporting semantics (window stats, hourly curve)
+- `artifacts/training-tracker/lib/calendar.ts` — date math and reporting semantics (daily averages and prior-window comparisons)
 - Screens: `app/(tabs)/index.tsx` (Log), `trends.tsx`, `settings.tsx`, `app/set/[id].tsx` (edit modal)
 - `artifacts/training-tracker/lib/reminders.ts` — interval reminders: settings shape, fire-time math, permission, scheduling (expo-notifications, local only)
 - `artifacts/training-tracker/components/SetRow.tsx` — the one set-row component shared by the Log screen's Today list and the Trends daily history; change it in one place so both stay identical
@@ -33,14 +33,14 @@ A single-user iPhone app (Expo) for logging short sets of exercise scattered thr
 - RIR is required (0–4, 4 = "4 or more").
 - Movements carry exactly one pattern from a fixed list of six; pattern colors are constant everywhere.
 - Appearance preference (system/light/dark) is persisted via SQLite `app_metadata` and applied across the root stack.
-- Reports isolate period data locally (7/28 day sliding windows and hourly 24-hour overlap).
+- Trends shows unfiltered day history, a 14-day consistency grid grouped by pattern, then movement filters and 7/28-day average reps per calendar day (zeros included) vs the previous equal windows. All end on the selected date. The grid includes visible movements and hidden ones logged in the window; multi-movement groups show individual completion squares.
 - Load is either pounds or a named resistance band. Movement defaults only prefill the logger; the chosen load is copied onto each set so later default changes never rewrite history.
 - Resistance-band names are managed on the Settings screen and stored separately from historical set load values.
 - Interval reminders are local one-off date-trigger notifications (never repeating). Settings: on/off, interval, daily window start–stop (start always before stop, default 7:00 AM–6:00 PM), weekends (default off). No auto-off. Each allowed day starts at the start time and repeats every interval until stop; a current-time log (`loggedAt`) inside a window restarts that window's countdown. The queue is rebuilt (cancel all, then schedule across upcoming allowed days, max 40) only on a current-time log, app open/foreground, or a settings change — never on set edits, backdating, or deletes. Reminder settings are a JSON value in SQLite `app_metadata` (`reminder_settings`); older shapes migrate to defaults. Content is fixed: "Time for a set" / "Get up and do a set.", default sound, badge 1, time-sensitive. Badge clears on app open and on logging. The Log pill opens Settings → Reminders.
 - Movements have a `hidden` flag: hidden movements leave only the Log grid; Trends, CSV, Today list, and Settings still show them.
 - Progress design philosophy: reward starting, returning, and improving. A missed day creates an easy chance to come back. A light day creates an easy chance to improve. Neither creates a debt.
-- Each movement is in exactly one mode per local calendar day: **First time** (no sets before today; done at 1 rep), **Welcome back** (has history, 0 reps yesterday; done at 1 rep), or **Beat yesterday** (reps yesterday > 0; done when today > yesterday, toGo = yesterday − today + 1, over = today − yesterday). "Yesterday" is exactly the previous calendar day.
-- Celebrations fire only on a live log: one per movement per day when it becomes done, plus one "Every movement done today" overlay per day when every movement visible on the Log screen (≥2) is done. The flash names the completed mode ("First time!", "Welcome back!", "Beat yesterday!"). What fired is stored per local date in `app_metadata` (`celebrations_today`). Confetti is pure JS Animated; Reduce Motion skips confetti only.
+- Log and the Trends grid share `lib/progress.ts` for local calendar days. **First time**: no earlier sets of that movement; finish with 1 rep. **Welcome back**: previous history but no set in the pattern the day before; finish with 1 rep. **Beat last time**: previous history and any movement in that pattern (even hidden) was logged the day before; exceed this movement’s own most recent earlier daily total by at least 1 rep. Each movement finishes independently.
+- Celebrations fire only on a live log: one per movement per day when it becomes done, plus one "Every movement done today" overlay per day when every movement visible on the Log screen (≥2) is done. The flash names the completed mode ("First time!", "Welcome back!", "Beat last time!"). What fired is stored per local date in `app_metadata` (`celebrations_today`). Confetti is pure JS Animated; Reduce Motion skips confetti only.
 - Notification permission is requested only when the user first turns reminders on, never at launch.
 - Phase 2 Progress series must group by movement and distinct load. Bodyweight, each pounds value, and each named band are separate series.
 
@@ -57,7 +57,7 @@ A single-user iPhone app (Expo) for logging short sets of exercise scattered thr
 
 ## Product
 
-Version 1.1 (built; build 3 added interval reminders; build 4 added hidden movements, plain pattern names, reminder start/stop window and weekends, celebrations; build 6 replaces last-time progress with first time / welcome back / beat yesterday): Log screen scrolls and lists today's sets (newest first, tap to edit, new row flashes in its pattern color); header total reads "N reps today"; each movement tile shows "N today" (name drops to one line when shown so tiles keep their size).
+Version 1.1 (built; build 3 added interval reminders; build 4 added hidden movements, plain pattern names, reminder start/stop window and weekends, celebrations; build 7 adds pattern-aware progress, consistency grid and daily averages): Log shows today's sets newest first (tap to edit, new row flashes in its pattern color). Movement names wrap to two lines above progress; each pair of buttons shares a height.
 Phase 1 (built): fast two-tap set logging from a fixed movement grid, prefilled last reps and optional default loads, chronological today view with running rep total, user-defined movements/bands, CSV export.
 Phase 2 (deliberately deferred by user): heavy-session toggle, benchmarks, two targets, reports.
 

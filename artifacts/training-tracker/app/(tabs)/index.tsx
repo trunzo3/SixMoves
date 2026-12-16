@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { PATTERN_COLORS, PATTERNS } from '@/constants/patterns';
 import { useColors } from '@/hooks/useColors';
+import { createProgressLookup, type Progress, type ProgressMode } from '@/lib/progress';
 import { useTraining } from '@/lib/store';
 import { getLocalMidnight, addDays } from '@/lib/calendar';
 import { formatClockMinutes, getReminderStatus } from '@/lib/reminders';
@@ -26,37 +27,6 @@ import { SetRow } from '@/components/SetRow';
 
 const RIR_VALUES: SetEntry['rir'][] = [0, 1, 2, 3, 4];
 type LoadMode = 'pounds' | 'band';
-
-type ProgressMode = 'first' | 'welcome' | 'beat';
-
-interface Progress {
-  mode: ProgressMode;
-  today: number;
-  done: boolean;
-  /** Reps still needed to finish (1 for first time / welcome back). */
-  toGo: number;
-  /** Beat yesterday only: reps above yesterday's total. */
-  over: number;
-}
-
-/**
- * Three ways to finish a movement today:
- * - first time: no sets before today; done at 1 rep.
- * - welcome back: has history but none yesterday; done at 1 rep.
- * - beat yesterday: done when today's reps exceed yesterday's.
- */
-function progressFor(today: number, yesterday: number, hasHistory: boolean): Progress {
-  if (yesterday > 0) {
-    return {
-      mode: 'beat',
-      today,
-      done: today > yesterday,
-      toGo: yesterday - today + 1,
-      over: today - yesterday,
-    };
-  }
-  return { mode: hasHistory ? 'welcome' : 'first', today, done: today >= 1, toGo: 1, over: 0 };
-}
 
 function tileProgressText(progress: Progress): string {
   if (progress.mode === 'beat') {
@@ -71,10 +41,10 @@ function tileProgressText(progress: Progress): string {
 
 function headerProgressText(progress: Progress): string | null {
   if (progress.done) {
-    if (progress.mode === 'beat') return `beat yesterday by ${progress.over}`;
+    if (progress.mode === 'beat') return `beat last time by ${progress.over}`;
     return progress.mode === 'welcome' ? 'welcome back' : 'first time';
   }
-  if (progress.mode === 'beat') return ` · ${progress.toGo} to beat yesterday`;
+  if (progress.mode === 'beat') return ` · ${progress.toGo} to beat last time`;
   if (progress.mode === 'welcome') return ' · 1 to come back';
   return null;
 }
@@ -82,7 +52,7 @@ function headerProgressText(progress: Progress): string | null {
 const CELEBRATION_TEXT: Record<ProgressMode, string> = {
   first: 'First time!',
   welcome: 'Welcome back!',
-  beat: 'Beat yesterday!',
+  beat: 'Beat last time!',
 };
 
 function reminderPillText(status: ReturnType<typeof getReminderStatus>, intervalMinutes: number): string {
@@ -168,36 +138,13 @@ export default function LogScreen() {
   const todayStart = todayMidnight.getTime();
   const todayEnd = tomorrowMidnight.getTime();
   const movementsById = new Map(movements.map((movement) => [movement.id, movement]));
-  const todaySets: SetEntry[] = [];
-  const todayRepsByMovement = new Map<string, number>();
-  for (const set of sets) {
-    const t = new Date(set.performedAt).getTime();
-    if (t < todayStart || t >= todayEnd) continue;
-    todaySets.push(set);
-    todayRepsByMovement.set(set.movementId, (todayRepsByMovement.get(set.movementId) ?? 0) + set.reps);
-  }
-  // Yesterday's reps (exactly the previous calendar day) and whether any history exists.
-  const yesterdayStart = addDays(todayMidnight, -1).getTime();
-  const yesterdayRepsByMovement = new Map<string, number>();
-  const hasHistory = new Set<string>();
-  for (const set of sets) {
-    const t = new Date(set.performedAt).getTime();
-    if (t >= todayStart) continue;
-    hasHistory.add(set.movementId);
-    if (t >= yesterdayStart) {
-      yesterdayRepsByMovement.set(
-        set.movementId,
-        (yesterdayRepsByMovement.get(set.movementId) ?? 0) + set.reps,
-      );
-    }
-  }
-  const progressOf = (id: string, extraToday = 0): Progress =>
-    progressFor(
-      (todayRepsByMovement.get(id) ?? 0) + extraToday,
-      yesterdayRepsByMovement.get(id) ?? 0,
-      hasHistory.has(id),
-    );
-  const selectedProgress = selected ? progressOf(selected.id) : null;
+  const todaySets = sets.filter(set => {
+    const time = new Date(set.performedAt).getTime();
+    return time >= todayStart && time < todayEnd;
+  });
+  const progressFor = useMemo(() => createProgressLookup(movements, sets), [movements, sets]);
+  const progressOf = (movement: Movement, extra = 0) => progressFor(movement, todayMidnight, extra);
+  const selectedProgress = selected ? progressOf(selected) : null;
 
   todaySets.sort(
     (a, b) => b.performedAt.localeCompare(a.performedAt) || b.loggedAt.localeCompare(a.loggedAt),
@@ -275,15 +222,15 @@ export default function LogScreen() {
     }
 
     // Progress before this set, for the celebrations (live logs only).
-    const before = progressOf(selected.id);
-    const after = progressOf(selected.id, reps);
+    const before = progressOf(selected);
+    const after = progressOf(selected, reps);
     const becameDone = !before.done && after.done;
     const counted = visibleMovements;
     const allDoneAfter =
       counted.length >= 2 &&
       counted.some((movement) => movement.id === selected.id) &&
       counted.every((movement) =>
-        movement.id === selected.id ? after.done : progressOf(movement.id).done,
+        movement.id === selected.id ? after.done : progressOf(movement).done,
       );
     const celebrateAll = becameDone && allDoneAfter && !celebrationsToday.all;
     const celebrateOne =
@@ -423,7 +370,7 @@ export default function LogScreen() {
         <View style={styles.header}>
           <View style={{ flex: 1 }}>
             <View style={styles.headerTop}>
-              <Text style={[styles.headerLabel, { color: colors.mutedForeground }]} numberOfLines={1}>
+              <Text style={[styles.headerLabel, { color: colors.mutedForeground }]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.85} ellipsizeMode="clip">
                 {selected ? selected.name.toUpperCase() : 'SELECT A MOVEMENT'}
               </Text>
               {movementId && (
@@ -598,7 +545,7 @@ export default function LogScreen() {
             {visibleMovements.map((movement) => {
               const active = movement.id === movementId;
               const color = PATTERN_COLORS[movement.pattern];
-              const progress = progressOf(movement.id);
+              const progress = progressOf(movement);
               const subtitle = tileProgressText(progress);
               return (
                 <Pressable
@@ -624,7 +571,7 @@ export default function LogScreen() {
                       <Feather name="check-circle" size={14} color={color} />
                       <Text
                         style={[styles.movementName, styles.movementNameWithToday, styles.doneName, { color }]}
-                        numberOfLines={1}
+                        numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.85} ellipsizeMode="clip"
                       >
                         {movement.name}
                       </Text>
@@ -632,7 +579,7 @@ export default function LogScreen() {
                   ) : (
                     <Text
                       style={[styles.movementName, styles.movementNameWithToday]}
-                      numberOfLines={1}
+                      numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.85} ellipsizeMode="clip"
                     >
                       {movement.name}
                     </Text>
@@ -765,7 +712,7 @@ const styles = StyleSheet.create({
     gap: 12,
     flexWrap: 'wrap',
   },
-  headerLabel: { fontSize: 11, fontFamily: 'Inter_600SemiBold', letterSpacing: 1.4 },
+  headerLabel: { flexShrink: 1, fontSize: 11, fontFamily: 'Inter_600SemiBold', letterSpacing: 1.4 },
   headerTotal: { fontSize: 34, fontFamily: 'Inter_700Bold', lineHeight: 39 },
   headerUnit: { fontSize: 16, fontFamily: 'Inter_500Medium' },
   statBadge: {
@@ -859,9 +806,10 @@ const styles = StyleSheet.create({
     letterSpacing: 1.25,
     marginBottom: 7,
   },
-  movementGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  movementGrid: { alignItems: 'stretch', flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   movementTile: {
     width: '48.8%',
+    flexShrink: 0,
     minHeight: 52,
     borderRadius: 14,
     paddingVertical: 10,

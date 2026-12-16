@@ -11,7 +11,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.iqmeeteq.sixmoves",
-      "buildNumber": "6",
+      "buildNumber": "7",
       "entitlements": {
         "com.apple.developer.usernotifications.time-sensitive": true
       },

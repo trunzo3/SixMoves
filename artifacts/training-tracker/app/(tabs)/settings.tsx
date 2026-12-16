@@ -628,7 +628,7 @@ export default function SettingsScreen() {
                   <View style={styles.rowHeading}>
                     <Text
                       style={[styles.rowName, { color: colors.foreground }]}
-                      numberOfLines={1}
+                      numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.85} ellipsizeMode="clip"
                     >
                       {movement.name}
                     </Text>

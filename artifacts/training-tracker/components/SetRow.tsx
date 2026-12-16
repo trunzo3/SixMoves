@@ -49,7 +49,7 @@ export function SetRow({ set, movement, highlight = false }: SetRowProps) {
       />
       <View style={[styles.patternBar, { backgroundColor: patternColor }]} />
       <View style={styles.body}>
-        <Text style={[styles.name, { color: colors.foreground }]} numberOfLines={1}>
+        <Text style={[styles.name, { color: colors.foreground }]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.85} ellipsizeMode="clip">
           {movement?.name ?? 'Unknown movement'}
         </Text>
         <Text style={[styles.meta, { color: colors.mutedForeground }]}>

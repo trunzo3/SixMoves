@@ -9,14 +9,13 @@ import {
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Svg, Polyline } from 'react-native-svg';
+import { ConsistencyGrid } from '@/components/ConsistencyGrid';
 import { useColors } from '@/hooks/useColors';
 import { PATTERNS } from '@/constants/patterns';
 import { useTraining } from '@/lib/store';
 import {
   getWindowStats,
   getPercentChangeText,
-  getHourlyCumulative,
   getLocalMidnight,
   addDays,
   formatYYYYMMDD,
@@ -32,7 +31,7 @@ export default function TrendsScreen() {
 
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [showCalendar, setShowCalendar] = useState(false);
-  const [filterMovementId, setFilterMovementId] = useState<string | null>(null);
+  const [chosenId, setFilterMovementId] = useState<string | null>(null);
 
   const movementsMap = useMemo(() => new Map(movements.map(m => [m.id, m])), [movements]);
 
@@ -45,21 +44,9 @@ export default function TrendsScreen() {
     });
   }, [movements]);
 
-  // Hourly Chart Data
-  const { currentCum, priorCum } = useMemo(
-    () => getHourlyCumulative(sets, selectedDate),
-    [sets, selectedDate],
-  );
-
-  // 7-day stats
-  const stats7 = useMemo(() => 
-    getWindowStats(sets, selectedDate, 7, filterMovementId),
-  [sets, selectedDate, filterMovementId]);
-
-  // 28-day stats
-  const stats28 = useMemo(() => 
-    getWindowStats(sets, selectedDate, 28, filterMovementId),
-  [sets, selectedDate, filterMovementId]);
+  const filterMovementId = chosenId && movementsMap.has(chosenId)
+    ? chosenId
+    : (sortedMovements.find(m => !m.hidden) ?? sortedMovements[0])?.id;
 
   // Selected date history
   const selectedDateMidnight = getLocalMidnight(selectedDate).getTime();
@@ -69,42 +56,29 @@ export default function TrendsScreen() {
       .sort((a, b) => a.performedAt.localeCompare(b.performedAt));
   }, [sets, selectedDateMidnight]);
 
-  const renderStatCard = (
-    title: string,
-    stats: { currentReps: number; priorReps: number; dayCount: number; incomplete: boolean },
-  ) => {
-    const { text, positive, neutral } = getPercentChangeText(stats.currentReps, stats.priorReps);
+  const renderStatCard = (days: number) => {
+    if (!filterMovementId) return null;
+    const { current, prior, incomplete } = getWindowStats(sets, selectedDate, days, filterMovementId);
+    const { text, positive, neutral } = getPercentChangeText(current, prior);
+    const comparison = current === prior ? 'same as before' : `${current > prior ? 'up' : 'down'} from ${prior}`;
     const c = neutral ? colors.mutedForeground : positive ? '#63c77b' : colors.destructive;
     return (
       <View style={[styles.statCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        <Text style={[styles.statTitle, { color: colors.mutedForeground }]}>{title}</Text>
+        <Text style={[styles.statTitle, { color: colors.mutedForeground }]}>{days}-DAY AVERAGE</Text>
         <View style={styles.statRow}>
-          <Text style={[styles.statCurrent, { color: colors.foreground }]}>{stats.currentReps}</Text>
+          <Text style={[styles.statCurrent, { color: colors.foreground }]}>{current}</Text>
           <View style={[styles.statBadge, { backgroundColor: c + '22' }]}>
             <Text style={[styles.statBadgeText, { color: c }]}>{text}</Text>
           </View>
         </View>
         <Text style={[styles.statPeriod, { color: colors.foreground }]}>
-          reps · {stats.dayCount} days{stats.incomplete ? ', today in progress' : ''}
+          a day, {comparison}
         </Text>
-        <Text style={[styles.statPrior, { color: colors.mutedForeground }]}>
-          vs {stats.priorReps} reps in prior {stats.dayCount} days
-        </Text>
+        {incomplete && (
+          <Text style={[styles.statPrior, { color: colors.mutedForeground }]}>today in progress</Text>
+        )}
       </View>
     );
-  };
-
-  const chartMax = Math.max(10, Math.max(...currentCum), Math.max(...priorCum));
-  const chartHeight = 100;
-  const chartWidth = 300;
-
-  const makePolyline = (data: number[]) => {
-    if (data.length === 0) return '';
-    return data.map((val, i) => {
-      const x = (i / (data.length - 1)) * chartWidth;
-      const y = chartHeight - (val / chartMax) * chartHeight;
-      return `${x},${y}`;
-    }).join(' ');
   };
 
   const selectedIsToday = isToday(selectedDate);
@@ -192,29 +166,9 @@ export default function TrendsScreen() {
         )}
 
         <Text style={[styles.sectionLabel, styles.reportSection, { color: colors.mutedForeground }]}>
-          CUMULATIVE REPS BY HOUR
+          LAST 14 DAYS
         </Text>
-        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <Text style={[styles.cardTitle, { color: colors.mutedForeground }]}>
-            SELECTED DATE VS PREVIOUS DATE
-          </Text>
-          <View style={styles.chartArea}>
-            <Svg width="100%" height={chartHeight} viewBox={`0 0 ${chartWidth} ${chartHeight}`} preserveAspectRatio="none">
-              <Polyline points={makePolyline(priorCum)} fill="none" stroke={colors.mutedForeground} strokeWidth="2" strokeDasharray="4 4" />
-              <Polyline points={makePolyline(currentCum)} fill="none" stroke={colors.primary} strokeWidth="3" />
-            </Svg>
-            <View style={styles.chartLegend}>
-              <View style={styles.legendItem}>
-                <View style={[styles.legendColor, { backgroundColor: colors.primary }]} />
-                <Text style={[styles.legendText, { color: colors.foreground }]}>Selected Date</Text>
-              </View>
-              <View style={styles.legendItem}>
-                <View style={[styles.legendColor, { backgroundColor: colors.mutedForeground }]} />
-                <Text style={[styles.legendText, { color: colors.foreground }]}>Prior Date</Text>
-              </View>
-            </View>
-          </View>
-        </View>
+        <ConsistencyGrid movements={sortedMovements} sets={sets} date={selectedDate} />
 
         <Text style={[styles.sectionLabel, styles.reportSection, { color: colors.mutedForeground }]}>
           PERIOD COMPARISON
@@ -224,21 +178,6 @@ export default function TrendsScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.filterScroll}
         >
-          <Pressable
-            onPress={() => setFilterMovementId(null)}
-            style={({ pressed }) => [
-              styles.filterChip,
-              {
-                backgroundColor: !filterMovementId ? colors.foreground : colors.card,
-                borderColor: !filterMovementId ? colors.foreground : colors.border,
-                opacity: pressed ? 0.8 : 1,
-              },
-            ]}
-          >
-            <Text style={[styles.filterChipText, { color: !filterMovementId ? colors.background : colors.foreground }]}>
-              Overall
-            </Text>
-          </Pressable>
           {sortedMovements.map(movement => (
             <Pressable
               key={movement.id}
@@ -259,8 +198,8 @@ export default function TrendsScreen() {
           ))}
         </ScrollView>
         <View style={styles.statsGrid}>
-          {renderStatCard('7-DAY WINDOW', stats7)}
-          {renderStatCard('28-DAY WINDOW', stats28)}
+          {renderStatCard(7)}
+          {renderStatCard(28)}
         </View>
       </ScrollView>
 
@@ -354,6 +293,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   statRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -380,37 +320,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontFamily: 'Inter_500Medium',
     marginTop: 4,
-  },
-  card: {
-    padding: 16,
-    borderRadius: 16,
-    borderWidth: 1,
-  },
-  cardTitle: {
-    fontSize: 11,
-    fontFamily: 'Inter_600SemiBold',
-    letterSpacing: 1,
-    marginBottom: 16,
-  },
-  chartArea: { gap: 12 },
-  chartLegend: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 16,
-  },
-  legendItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  legendColor: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-  },
-  legendText: {
-    fontSize: 12,
-    fontFamily: 'Inter_500Medium',
   },
   historyHeader: {
     gap: 5,
