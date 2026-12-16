@@ -64,7 +64,14 @@ export default function TrendsScreen() {
     const c = neutral ? colors.mutedForeground : positive ? '#63c77b' : colors.destructive;
     return (
       <View style={[styles.statCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        <Text style={[styles.statTitle, { color: colors.mutedForeground }]}>{days}-DAY AVERAGE</Text>
+        <Text
+          style={[styles.statTitle, { color: colors.mutedForeground }]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.7}
+        >
+          {days}-DAY AVERAGE
+        </Text>
         <View style={styles.statRow}>
           <Text style={[styles.statCurrent, { color: colors.foreground }]}>{current}</Text>
           <View style={[styles.statBadge, { backgroundColor: c + '22' }]}>

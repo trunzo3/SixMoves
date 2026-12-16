@@ -36,10 +36,17 @@ export function ConsistencyGrid({ movements, sets, date }: Props) {
               <View style={styles.days}>
                 {covered.map((active, i) => (
                   <View key={i} style={[styles.mark, styles.circle, active
-                    ? { backgroundColor: color } : { borderWidth: 1, borderColor: colors.mutedForeground, opacity: 0.36 }]} />
+                    ? { backgroundColor: color, borderColor: color } : { borderColor: colors.mutedForeground, opacity: 0.36 }]} />
                 ))}
               </View>
-              <Text style={[styles.count, { color: colors.foreground }]}>{covered.filter(Boolean).length}/14</Text>
+              <Text
+                style={[styles.count, { color: colors.foreground }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
+              >
+                {covered.filter(Boolean).length}/14
+              </Text>
             </View>
             {rows.length > 1 && rows.map(({ movement, days }) => (
               <View key={movement.id} style={styles.row}>
@@ -49,8 +56,8 @@ export function ConsistencyGrid({ movements, sets, date }: Props) {
                 <View style={styles.days}>
                   {days.map((day, i) => (
                     <View key={i} style={[styles.mark, day.today > 0
-                      ? { backgroundColor: color, opacity: day.done ? 1 : 0.27 }
-                      : { borderWidth: 1, borderColor: colors.mutedForeground, opacity: 0.36 }]} />
+                      ? { backgroundColor: color, borderColor: color, opacity: day.done ? 1 : 0.27 }
+                      : { borderColor: colors.mutedForeground, opacity: 0.36 }]} />
                   ))}
                 </View>
                 <View style={styles.count} />
@@ -74,9 +81,9 @@ const styles = StyleSheet.create({
   label: { width: 98, fontFamily: 'Inter_700Bold', fontSize: 13 },
   name: { paddingLeft: 8, fontFamily: 'Inter_400Regular', fontSize: 11 },
   days: { flex: 1, flexDirection: 'row', gap: 3, justifyContent: 'space-between' },
-  mark: { flex: 1, aspectRatio: 1, borderRadius: 2 },
+  mark: { flex: 1, aspectRatio: 1, borderRadius: 2, borderWidth: 1 },
   circle: { borderRadius: 20 },
-  count: { width: 35, textAlign: 'right', fontSize: 12, fontFamily: 'Inter_700Bold' },
-  axis: { flexDirection: 'row', justifyContent: 'space-between', marginLeft: 103, marginRight: 40 },
+  count: { width: 46, textAlign: 'right', fontSize: 12, fontFamily: 'Inter_700Bold' },
+  axis: { flexDirection: 'row', justifyContent: 'space-between', marginLeft: 103, marginRight: 51 },
   date: { fontSize: 11, fontFamily: 'Inter_400Regular' },
 });
