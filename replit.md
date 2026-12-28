@@ -11,7 +11,7 @@ A single-user iPhone app (Expo) for logging short sets of exercise scattered thr
 
 - Expo SDK 54 / expo-router, React Native, TypeScript
 - `expo-sqlite` for on-device persistence and future report queries
-- AsyncStorage is read only for the one-time legacy migration; there is no backend or API server usage
+- AsyncStorage is used only for legacy migration and backup cleanup; there is no backend or API server usage
 
 ## Where things live
 
@@ -30,7 +30,6 @@ A single-user iPhone app (Expo) for logging short sets of exercise scattered thr
 
 - Sets are the atomic unit; no sessions table. Heavy sessions will be derived (runs of `heavy` sets within 90 min).
 - Every set stores a full ISO datetime; `timestampEdited` is flipped whenever `performedAt` is changed after logging — future notification logic depends on this flag.
-- RIR is required (0–4, 4 = "4 or more").
 - Movements carry exactly one pattern from a fixed list of six; pattern colors are constant everywhere.
 - Appearance preference (system/light/dark) is persisted via SQLite `app_metadata` and applied across the root stack.
 - Trends shows unfiltered day history, a 14-day consistency grid grouped by pattern, then movement filters and 7/28-day average reps per calendar day (zeros included) vs the previous equal windows. All end on the selected date. The grid includes visible movements and hidden ones logged in the window; multi-movement groups show individual completion squares.
@@ -57,7 +56,7 @@ A single-user iPhone app (Expo) for logging short sets of exercise scattered thr
 
 ## Product
 
-Version 1.1 (built; build 3 added interval reminders; build 4 added hidden movements, plain pattern names, reminder start/stop window and weekends, celebrations; build 7 adds pattern-aware progress, consistency grid and daily averages): Log shows today's sets newest first (tap to edit, new row flashes in its pattern color). Movement names wrap to two lines above progress; each pair of buttons shares a height.
+Version 1.2.0 (iOS build 9): Select a movement and tap Log set. The button requires positive reps, locks while saving, and stays disabled for one second afterward. The header shows the movement’s most recent earlier local day and rep total (Yesterday, weekday for 2–6 days ago, month/day otherwise), using the shared progress lookup. No prior history means no extra line. Log shows today's sets newest first (tap to edit, new row flashes in its pattern color). Movement names wrap to two lines above progress; each pair of buttons shares a height.
 Phase 1 (built): fast two-tap set logging from a fixed movement grid, prefilled last reps and optional default loads, chronological today view with running rep total, user-defined movements/bands, CSV export.
 Phase 2 (deliberately deferred by user): heavy-session toggle, benchmarks, two targets, reports.
 

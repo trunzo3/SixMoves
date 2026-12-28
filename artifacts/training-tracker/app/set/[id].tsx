@@ -14,9 +14,8 @@ import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollV
 import { PATTERN_COLORS } from '@/constants/patterns';
 import { useColors } from '@/hooks/useColors';
 import { useTraining } from '@/lib/store';
-import type { Load, SetEntry } from '@/lib/types';
+import type { Load } from '@/lib/types';
 
-const RIR_VALUES: SetEntry['rir'][] = [0, 1, 2, 3, 4];
 type LoadMode = 'none' | 'pounds' | 'band';
 
 function fmt(date: Date): string {
@@ -53,7 +52,6 @@ export default function EditSetScreen() {
     set?.load?.kind === 'pounds' ? String(set.load.pounds) : '',
   );
   const [bandName, setBandName] = useState(set?.load?.kind === 'band' ? set.load.band : '');
-  const [rir, setRir] = useState<SetEntry['rir']>(set?.rir ?? 2);
   const [performedAt, setPerformedAt] = useState(
     set ? new Date(set.performedAt) : new Date(),
   );
@@ -109,7 +107,6 @@ export default function EditSetScreen() {
     try {
       await updateSet(set.id, {
         reps: parsedReps,
-        rir,
         load,
         ...(timeChanged ? { performedAt: performedAt.toISOString() } : {}),
       });
@@ -264,35 +261,6 @@ export default function EditSetScreen() {
         ))}
 
       <Text style={[styles.fieldLabel, styles.sectionLabel, { color: colors.mutedForeground }]}>
-        REPS IN RESERVE
-      </Text>
-      <View style={styles.rirRow}>
-        {RIR_VALUES.map((value) => {
-          const active = rir === value;
-          return (
-            <Pressable
-              key={value}
-              onPress={() => setRir(value)}
-              style={({ pressed }) => [
-                styles.rirBtn,
-                {
-                  backgroundColor: active ? color : colors.card,
-                  borderColor: active ? color : colors.border,
-                  opacity: pressed ? 0.8 : 1,
-                },
-              ]}
-            >
-              <Text
-                style={[styles.rirText, { color: active ? '#141414' : colors.foreground }]}
-              >
-                {value === 4 ? '4+' : value}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      <Text style={[styles.fieldLabel, styles.sectionLabel, { color: colors.mutedForeground }]}>
         PERFORMED AT
       </Text>
       <View
@@ -410,16 +378,6 @@ const styles = StyleSheet.create({
   bandChoiceText: { fontSize: 14, fontFamily: 'Inter_600SemiBold' },
   noBands: { marginTop: 10, fontSize: 13, fontFamily: 'Inter_400Regular' },
   sectionLabel: { marginTop: 20 },
-  rirRow: { flexDirection: 'row', gap: 8 },
-  rirBtn: {
-    flex: 1,
-    height: 52,
-    borderRadius: 12,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  rirText: { fontSize: 18, fontFamily: 'Inter_700Bold' },
   timeCard: { borderRadius: 14, borderWidth: 1, padding: 14, gap: 10 },
   timeText: { fontSize: 16, fontFamily: 'Inter_600SemiBold' },
   editedTag: { fontSize: 12, fontFamily: 'Inter_400Regular' },

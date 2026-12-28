@@ -5,6 +5,8 @@ export type ProgressMode = 'first' | 'welcome' | 'beat';
 export interface Progress {
   mode: ProgressMode;
   today: number;
+  lastDay: Date | null;
+  lastReps: number;
   target: number;
   done: boolean;
   toGo: number;
@@ -40,8 +42,10 @@ export function createProgressLookup(movements: Movement[], sets: SetEntry[]) {
     }
     const yesterday = addDays(day, -1).getTime();
     const mode = last === undefined ? 'first' : touched.get(movement.pattern)?.has(yesterday) ? 'beat' : 'welcome';
-    const baseline = mode === 'beat' && last !== undefined ? reps!.get(last)! : 0;
+    const lastDay = last === undefined ? null : new Date(last);
+    const lastReps = last === undefined ? 0 : reps!.get(last)!;
+    const baseline = mode === 'beat' ? lastReps : 0;
     const target = baseline + 1;
-    return { mode, today, target, done: today >= target, toGo: target - today, over: today - baseline };
+    return { mode, today, lastDay, lastReps, target, done: today >= target, toGo: target - today, over: today - baseline };
   };
 }

@@ -79,7 +79,6 @@ interface TrainingState {
   logSet: (input: {
     movementId: string;
     reps: number;
-    rir: SetEntry['rir'];
     load?: Load;
   }) => Promise<SetEntry>;
   updateSet: (id: string, patch: SetPatch) => Promise<void>;
@@ -375,7 +374,6 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     async (input: {
       movementId: string;
       reps: number;
-      rir: SetEntry['rir'];
       load?: Load;
     }): Promise<SetEntry> => {
       const now = new Date().toISOString();
@@ -383,7 +381,6 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
         id: makeId(),
         movementId: input.movementId,
         reps: input.reps,
-        rir: input.rir,
         performedAt: now,
         loggedAt: now,
         heavy: false,

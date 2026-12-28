@@ -38,8 +38,6 @@ export interface SetEntry {
   reps: number;
   /** Omitted for bodyweight/empty-handed sets. */
   load?: Load;
-  /** RIR 0-4, required. 4 means "4 or more". */
-  rir: 0 | 1 | 2 | 3 | 4;
   /** Full datetime the set was performed. */
   performedAt: string; // ISO datetime
   /** Datetime the row was created in the app. */
@@ -51,7 +49,7 @@ export interface SetEntry {
 }
 
 export type SetPatch = Partial<
-  Pick<SetEntry, 'reps' | 'rir' | 'load' | 'performedAt' | 'movementId'>
+  Pick<SetEntry, 'reps' | 'load' | 'performedAt' | 'movementId'>
 >;
 
 export function makeId(): string {

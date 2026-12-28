@@ -19,7 +19,6 @@ export function buildCsv(sets: SetEntry[], movements: Movement[]): string {
     'load_kind',
     'load_value',
     'load_lb',
-    'rir',
     'performed_at',
     'logged_at',
     'heavy',
@@ -40,7 +39,6 @@ export function buildCsv(sets: SetEntry[], movements: Movement[]): string {
           ? String(s.load.pounds)
           : csvEscape(s.load?.kind === 'band' ? s.load.band : ''),
         s.load?.kind === 'pounds' ? String(s.load.pounds) : '',
-        String(s.rir),
         s.performedAt,
         s.loggedAt,
         String(s.heavy),

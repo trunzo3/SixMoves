@@ -22,11 +22,18 @@ import { useTraining } from '@/lib/store';
 import { getLocalMidnight, addDays } from '@/lib/calendar';
 import { formatClockMinutes, getReminderStatus } from '@/lib/reminders';
 import { AllMovementsCelebration, MovementConfetti } from '@/components/Celebration';
-import type { Load, Movement, SetEntry } from '@/lib/types';
+import type { Load, Movement } from '@/lib/types';
 import { SetRow } from '@/components/SetRow';
 
-const RIR_VALUES: SetEntry['rir'][] = [0, 1, 2, 3, 4];
 type LoadMode = 'pounds' | 'band';
+
+function lastTimeLabel(lastDay: Date, today: Date): string {
+  if (lastDay.getTime() === addDays(today, -1).getTime()) return 'Yesterday';
+  const options: Intl.DateTimeFormatOptions = lastDay >= addDays(today, -6)
+    ? { weekday: 'short' }
+    : { month: 'short', day: 'numeric' };
+  return `Last time, ${lastDay.toLocaleDateString('en-US', options)}`;
+}
 
 function tileProgressText(progress: Progress): string {
   if (progress.mode === 'beat') {
@@ -124,6 +131,11 @@ export default function LogScreen() {
   const [poundsText, setPoundsText] = useState('');
   const [bandName, setBandName] = useState('');
   const [isLogging, setIsLogging] = useState(false);
+  const logLock = useRef(false);
+  const cooldown = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (cooldown.current) clearTimeout(cooldown.current);
+  }, []);
   const [flashColor, setFlashColor] = useState(colors.primary);
   const flash = useRef(new Animated.Value(0)).current;
   const [lastLoggedId, setLastLoggedId] = useState<string | null>(null);
@@ -196,7 +208,7 @@ export default function LogScreen() {
     const clean = text.replace(/[^0-9]/g, '');
     setRepsText(clean);
     const parsed = Number.parseInt(clean, 10);
-    if (Number.isFinite(parsed) && parsed > 0) setReps(parsed);
+    setReps(Number.isFinite(parsed) ? parsed : 0);
   };
 
   const selectedLoad = (): Load | undefined => {
@@ -208,8 +220,9 @@ export default function LogScreen() {
     return bandName ? { kind: 'band', band: bandName } : undefined;
   };
 
-  const commitSet = async (rir: SetEntry['rir']) => {
-    if (!selected || isLogging || reps <= 0) return;
+  const logDisabled = !selected || isLogging || reps <= 0;
+  const commitSet = async () => {
+    if (!selected || logDisabled || logLock.current) return;
     const load = selectedLoad();
     if (loadExpanded && !load) {
       Alert.alert(
@@ -236,12 +249,12 @@ export default function LogScreen() {
     const celebrateOne =
       becameDone && !celebrateAll && !celebrationsToday.movementIds.includes(selected.id);
 
+    logLock.current = true;
     setIsLogging(true);
     try {
       const logged = await logSet({
         movementId: selected.id,
         reps,
-        rir,
         ...(load ? { load } : {}),
       });
       const celebrating = celebrateAll || celebrateOne;
@@ -295,7 +308,10 @@ export default function LogScreen() {
     } catch (cause) {
       Alert.alert('Could not log set', cause instanceof Error ? cause.message : 'Unknown error');
     } finally {
-      setIsLogging(false);
+      cooldown.current = setTimeout(() => {
+        logLock.current = false;
+        setIsLogging(false);
+      }, 1000);
     }
   };
 
@@ -398,6 +414,11 @@ export default function LogScreen() {
                   </View>
                 )}
               </View>
+            )}
+            {selectedProgress?.lastDay && (
+              <Text style={[styles.lastTime, { color: colors.mutedForeground }]}>
+                {lastTimeLabel(selectedProgress.lastDay, todayMidnight)}: {selectedProgress.lastReps}
+              </Text>
             )}
           </View>
           <Animated.View style={{ opacity: flash, position: 'absolute', right: 0, bottom: 8 }}>
@@ -596,37 +617,21 @@ export default function LogScreen() {
           </View>
         </View>
 
-        <View style={styles.rirArea}>
-          <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>
-            REPS IN RESERVE · TAP TO LOG
-          </Text>
-          <View style={styles.rirRow}>
-            {RIR_VALUES.map((value) => (
-              <Pressable
-                key={value}
-                onPress={() => void commitSet(value)}
-                disabled={!selected || isLogging}
-                style={({ pressed }) => [
-                  styles.rirBtn,
-                  {
-                    backgroundColor: selected ? colors.card : colors.secondary,
-                    borderColor: selected ? patternColor : colors.border,
-                    opacity: pressed ? 0.72 : selected ? 1 : 0.55,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.rirBtnText,
-                    { color: selected ? colors.foreground : colors.mutedForeground },
-                  ]}
-                >
-                  {value === 4 ? '4+' : value}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        </View>
+        <Pressable
+          testID="log-set"
+          accessibilityRole="button"
+          disabled={logDisabled}
+          onPress={commitSet}
+          style={({ pressed }) => [
+            styles.logButton,
+            {
+              backgroundColor: selected ? patternColor : colors.secondary,
+              opacity: logDisabled ? 0.55 : pressed ? 0.72 : 1,
+            },
+          ]}
+        >
+          <Text style={[styles.logText, { color: selected ? '#141414' : colors.mutedForeground }]}>Log set</Text>
+        </Pressable>
 
         <View style={styles.todayArea}>
           <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>TODAY</Text>
@@ -832,18 +837,16 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter_600SemiBold',
     textAlign: 'center',
   },
-  rirArea: { marginTop: 14 },
   todayArea: { marginTop: 22 },
   todayList: { gap: 10 },
   todayEmpty: { fontSize: 14, fontFamily: 'Inter_400Regular' },
-  rirRow: { flexDirection: 'row', gap: 8 },
-  rirBtn: {
-    flex: 1,
+  logButton: {
+    marginTop: 14,
     height: 52,
     borderRadius: 14,
-    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  rirBtnText: { fontSize: 20, fontFamily: 'Inter_700Bold' },
+  lastTime: { fontSize: 13, fontFamily: 'Inter_500Medium', marginTop: 2 },
+  logText: { fontSize: 20, fontFamily: 'Inter_700Bold' },
 });

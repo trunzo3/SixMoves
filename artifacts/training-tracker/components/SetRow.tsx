@@ -60,9 +60,6 @@ export function SetRow({ set, movement, highlight = false }: SetRowProps) {
       </View>
       <View style={styles.right}>
         <Text style={[styles.reps, { color: colors.foreground }]}>{set.reps}</Text>
-        <Text style={[styles.rir, { color: colors.mutedForeground }]}>
-          RIR {set.rir === 4 ? '4+' : set.rir}
-        </Text>
       </View>
     </Pressable>
   );
@@ -82,5 +79,4 @@ const styles = StyleSheet.create({
   meta: { fontSize: 13, fontFamily: 'Inter_400Regular', marginTop: 2 },
   right: { alignItems: 'flex-end', paddingRight: 14 },
   reps: { fontSize: 22, fontFamily: 'Inter_700Bold' },
-  rir: { fontSize: 12, fontFamily: 'Inter_500Medium' },
 });

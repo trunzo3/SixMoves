@@ -42,7 +42,6 @@ interface SetRow {
   id: string;
   movement_id: string;
   reps: number;
-  rir: number;
   load_kind: string | null;
   load_value: string | null;
   performed_at: string;
@@ -114,7 +113,6 @@ function setFromRow(row: SetRow): SetEntry {
     id: row.id,
     movementId: row.movement_id,
     reps: row.reps,
-    rir: row.rir as SetEntry['rir'],
     performedAt: row.performed_at,
     loggedAt: row.logged_at,
     heavy: row.heavy !== 0,
@@ -122,6 +120,25 @@ function setFromRow(row: SetRow): SetEntry {
     ...(load ? { load } : {}),
   };
 }
+
+const SET_FIELDS = `
+      id TEXT PRIMARY KEY NOT NULL,
+      movement_id TEXT NOT NULL REFERENCES movements(id) ON DELETE RESTRICT,
+      reps INTEGER NOT NULL,
+      load_kind TEXT,
+      load_value TEXT,
+      performed_at TEXT NOT NULL,
+      logged_at TEXT NOT NULL,
+      heavy INTEGER NOT NULL DEFAULT 0,
+      timestamp_edited INTEGER NOT NULL DEFAULT 0,
+      CHECK (load_kind IS NULL OR load_kind IN ('pounds', 'band')),
+      CHECK ((load_kind IS NULL) = (load_value IS NULL))`;
+const SET_INDEXES = `
+    CREATE INDEX IF NOT EXISTS idx_sets_performed_at ON sets(performed_at);
+    CREATE INDEX IF NOT EXISTS idx_sets_movement_performed
+      ON sets(movement_id, performed_at);
+    CREATE INDEX IF NOT EXISTS idx_sets_load_series
+      ON sets(movement_id, load_kind, load_value, performed_at);`;
 
 async function createSchema(db: SQLite.SQLiteDatabase): Promise<void> {
   await db.execAsync(`
@@ -136,20 +153,7 @@ async function createSchema(db: SQLite.SQLiteDatabase): Promise<void> {
       CHECK (default_load_kind IS NULL OR default_load_kind IN ('pounds', 'band')),
       CHECK ((default_load_kind IS NULL) = (default_load_value IS NULL))
     );
-    CREATE TABLE IF NOT EXISTS sets (
-      id TEXT PRIMARY KEY NOT NULL,
-      movement_id TEXT NOT NULL REFERENCES movements(id) ON DELETE RESTRICT,
-      reps INTEGER NOT NULL,
-      rir INTEGER NOT NULL,
-      load_kind TEXT,
-      load_value TEXT,
-      performed_at TEXT NOT NULL,
-      logged_at TEXT NOT NULL,
-      heavy INTEGER NOT NULL DEFAULT 0,
-      timestamp_edited INTEGER NOT NULL DEFAULT 0,
-      CHECK (rir BETWEEN 0 AND 4),
-      CHECK (load_kind IS NULL OR load_kind IN ('pounds', 'band')),
-      CHECK ((load_kind IS NULL) = (load_value IS NULL))
+    CREATE TABLE IF NOT EXISTS sets (${SET_FIELDS}
     );
     CREATE TABLE IF NOT EXISTS bands (
       id TEXT PRIMARY KEY NOT NULL,
@@ -160,13 +164,24 @@ async function createSchema(db: SQLite.SQLiteDatabase): Promise<void> {
       key TEXT PRIMARY KEY NOT NULL,
       value TEXT NOT NULL
     );
-    CREATE INDEX IF NOT EXISTS idx_sets_performed_at ON sets(performed_at);
-    CREATE INDEX IF NOT EXISTS idx_sets_movement_performed
-      ON sets(movement_id, performed_at);
-    CREATE INDEX IF NOT EXISTS idx_sets_load_series
-      ON sets(movement_id, load_kind, load_value, performed_at);
+    ${SET_INDEXES}
     CREATE INDEX IF NOT EXISTS idx_movements_pattern ON movements(pattern);
   `);
+  // Rebuild only the old schema: its table-level check prevents dropping one column.
+  const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(sets)');
+  if (columns.some(column => column.name === 'rir')) {
+    const keep = `id, movement_id, reps, load_kind, load_value, performed_at,
+                  logged_at, heavy, timestamp_edited`;
+    await db.withTransactionAsync(async () => {
+      await db.execAsync(`
+        CREATE TABLE sets_new (${SET_FIELDS});
+        INSERT INTO sets_new (${keep}) SELECT ${keep} FROM sets;
+        DROP TABLE sets;
+        ALTER TABLE sets_new RENAME TO sets;
+        ${SET_INDEXES}
+      `);
+    });
+  }
   // Added in 1.1 build 4. Existing installs gain the column with every movement visible.
   const movementColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(movements)');
   if (!movementColumns.some((column) => column.name === 'hidden')) {
@@ -190,6 +205,23 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isPattern(value: unknown): value is Pattern {
   return typeof value === 'string' && PATTERNS.includes(value as Pattern);
+}
+
+// Keep the rollback backup, but remove the obsolete field even on previously imported installs.
+async function cleanLegacyBackup(db: SQLite.SQLiteDatabase): Promise<void> {
+  const key = 'legacy_set_backup_v2';
+  if (await db.getFirstAsync('SELECT value FROM app_metadata WHERE key = ?', key)) return;
+  const raw = await AsyncStorage.getItem(SETS_KEY);
+  const rows = parseArray(raw);
+  let changed = false;
+  for (const row of rows) {
+    if (isRecord(row) && 'rir' in row) {
+      delete row.rir;
+      changed = true;
+    }
+  }
+  if (changed) await AsyncStorage.setItem(SETS_KEY, JSON.stringify(rows));
+  await db.runAsync('INSERT OR REPLACE INTO app_metadata (key, value) VALUES (?, ?)', key, '1');
 }
 
 async function migrateLegacyStorage(db: SQLite.SQLiteDatabase): Promise<void> {
@@ -250,10 +282,6 @@ async function migrateLegacyStorage(db: SQLite.SQLiteDatabase): Promise<void> {
         typeof value.reps !== 'number' ||
         !Number.isInteger(value.reps) ||
         value.reps <= 0 ||
-        typeof value.rir !== 'number' ||
-        !Number.isInteger(value.rir) ||
-        value.rir < 0 ||
-        value.rir > 4 ||
         typeof value.performedAt !== 'string' ||
         typeof value.loggedAt !== 'string'
       ) {
@@ -267,13 +295,12 @@ async function migrateLegacyStorage(db: SQLite.SQLiteDatabase): Promise<void> {
       const [loadKind, loadValue] = serializeLoad(load);
       await db.runAsync(
         `INSERT OR IGNORE INTO sets
-          (id, movement_id, reps, rir, load_kind, load_value, performed_at, logged_at,
+          (id, movement_id, reps, load_kind, load_value, performed_at, logged_at,
            heavy, timestamp_edited)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         value.id,
         value.movementId,
         value.reps,
-        value.rir,
         loadKind,
         loadValue,
         value.performedAt,
@@ -403,6 +430,7 @@ export function initializeDatabase(seed: Movement[]): Promise<DatabaseSnapshot> 
     const db = await database();
     await createSchema(db);
     await migrateLegacyStorage(db);
+    await cleanLegacyBackup(db);
     const count = await db.getFirstAsync<{ count: number }>(
       'SELECT COUNT(*) AS count FROM movements',
     );
@@ -509,13 +537,12 @@ export function persistSet(entry: SetEntry): Promise<void> {
     await db.withTransactionAsync(async () => {
       await db.runAsync(
         `INSERT INTO sets
-          (id, movement_id, reps, rir, load_kind, load_value, performed_at, logged_at,
+          (id, movement_id, reps, load_kind, load_value, performed_at, logged_at,
            heavy, timestamp_edited)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         entry.id,
         entry.movementId,
         entry.reps,
-        entry.rir,
         kind,
         value,
         entry.performedAt,
@@ -535,12 +562,11 @@ export function persistSet(entry: SetEntry): Promise<void> {
 async function updateSetRow(db: SQLite.SQLiteDatabase, entry: SetEntry): Promise<void> {
   const [kind, value] = serializeLoad(entry.load);
   const result = await db.runAsync(
-    `UPDATE sets SET movement_id = ?, reps = ?, rir = ?, load_kind = ?,
+    `UPDATE sets SET movement_id = ?, reps = ?, load_kind = ?,
      load_value = ?, performed_at = ?, logged_at = ?, heavy = ?,
      timestamp_edited = ? WHERE id = ?`,
     entry.movementId,
     entry.reps,
-    entry.rir,
     kind,
     value,
     entry.performedAt,
