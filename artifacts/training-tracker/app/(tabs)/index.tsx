@@ -27,7 +27,13 @@ import {
 import { logColors } from '@/constants/colors';
 import { useColors } from '@/hooks/useColors';
 import { useTraining } from '@/lib/store';
-import { comparison, createProgressLookup, daySets, guidance, setCountLabel, type Reward } from '@/lib/progress';
+import {
+  createProgressLookup,
+  daySets,
+  guidance,
+  setCountLabel,
+  type Reward,
+} from '@/lib/progress';
 import { formatClockMinutes, getReminderStatus } from '@/lib/reminders';
 import { AllMovementsCelebration, MovementConfetti } from '@/components/Celebration';
 import { SetRow } from '@/components/SetRow';
@@ -163,6 +169,12 @@ export default function LogScreen() {
   const border = { borderColor: colors.outline };
   const size = width < 345 ? 14 : narrow ? 15 : width < 390 ? 16 : 17;
   const slot = small ? 184 : 212;
+  const counterSize = Math.min(
+    64,
+    width * 0.155,
+    text.length >= 4 ? (narrow ? 32 : 40) : text.length === 3 ? (narrow ? 40 : 52) : 64,
+  );
+  const summarySize = narrow ? 15 : width < 390 ? 18 : 19;
   return (
     <View
       ref={root}
@@ -267,26 +279,33 @@ export default function LogScreen() {
         <View style={{ height: slot, marginTop: small ? 10 : 16, justifyContent: 'space-between' }}>
           {selected && progress ? (
             <>
-              <View style={{ alignItems: 'center' }}>
+              <View style={[s.row, { marginTop: small ? 14 : 17 }]}>
                 <Text
                   {...fit}
-                  style={[s.bold, fg, { fontSize: narrow ? 17 : 20, letterSpacing: -0.6 }]}
+                  accessibilityHint={guidance(progress)}
+                  style={[s.bold, fg, s.summary, { fontSize: summarySize }]}
                 >
-                  {comparison(progress, now)}
+                  {progress.today} of {progress.target} reps today
                 </Text>
-                <Text
-                  {...fit}
-                  accessibilityLiveRegion="polite"
-                  style={[
-                    s.bold,
-                    flash ? { color: colors.reward } : muted,
-                    { fontSize: small ? 15 : 16, marginTop: 2 },
-                  ]}
-                >
-                  {flash ?? guidance(progress)}
-                </Text>
+                {progress.lastDay && (
+                  <Text {...fit} style={[s.previous, muted, { fontSize: summarySize - 1 }]}>
+                    {progress.lastReps} on{' '}
+                    {progress.lastDay.toLocaleDateString('en-US', {
+                      month: 'short',
+                      day: 'numeric',
+                    })}
+                  </Text>
+                )}
+                {flash && (
+                  <Text
+                    accessibilityLiveRegion="polite"
+                    style={[s.bold, s.flash, { color: colors.reward }]}
+                  >
+                    {flash}
+                  </Text>
+                )}
               </View>
-              <View style={[s.row, { paddingHorizontal: '10%' }]}>
+              <View style={[s.row, { paddingHorizontal: narrow ? '6%' : '9.5%' }]}>
                 <Pressable
                   accessibilityLabel="Decrease reps"
                   accessibilityRole="button"
@@ -294,24 +313,29 @@ export default function LogScreen() {
                   onPress={() => setText(String(Math.max(1, reps - 1)))}
                   onLongPress={() => setText(String(Math.max(1, reps - 5)))}
                 >
-                  <Feather name="minus" size={28} color={colors.foreground} />
+                  <Feather name="minus" size={24} color={colors.foreground} />
                 </Pressable>
-                <View style={{ flex: 1, alignItems: 'center' }}>
+                <View style={s.counter}>
                   <TextInput
                     accessibilityLabel="Reps this set"
                     value={text}
                     keyboardType="number-pad"
                     maxLength={4}
+                    maxFontSizeMultiplier={1.05}
                     selectTextOnFocus
                     onChangeText={(value) => setText(value.replace(/\D/g, ''))}
                     style={[
                       s.bold,
                       fg,
                       s.input,
-                      { fontSize: text.length > 3 ? 36 : small ? 46 : 56, height: small ? 51 : 61 },
+                      {
+                        fontSize: counterSize,
+                        width: Math.max(44, counterSize * 0.68 * text.length + 6),
+                        height: small ? 70 : 80,
+                      },
                     ]}
                   />
-                  <Text style={[s.bold, muted, { fontSize: small ? 14 : 16 }]}>Reps this set</Text>
+                  <Text style={[s.bold, muted, { fontSize: narrow ? 20 : 24 }]}>reps</Text>
                 </View>
                 <Pressable
                   accessibilityLabel="Increase reps"
@@ -320,32 +344,34 @@ export default function LogScreen() {
                   onPress={() => setText(String(Math.min(9999, reps + 1)))}
                   onLongPress={() => setText(String(Math.min(9999, reps + 5)))}
                 >
-                  <Feather name="plus" size={28} color={colors.foreground} />
+                  <Feather name="plus" size={24} color={colors.foreground} />
                 </Pressable>
               </View>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  Keyboard.dismiss();
-                  showExamples(true);
-                }}
-                style={s.examples}
-              >
-                <Text style={[s.bold, muted, { fontSize: 15 }]}>See examples</Text>
-                <Feather name="chevron-down" color={colors.mutedForeground} size={19} />
-              </Pressable>
-              <Pressable
-                testID="log-set"
-                accessibilityRole="button"
-                disabled={disabled}
-                onPress={save}
-                style={({ pressed }) => [
-                  s.log,
-                  { height: small ? 44 : 49, opacity: disabled ? 0.5 : pressed ? 0.75 : 1 },
-                ]}
-              >
-                <Text style={[s.bold, { fontSize: 26, color: logColors.ink }]}>Log set</Text>
-              </Pressable>
+              <View style={[s.row, { gap: narrow ? 8 : 12 }]}>
+                <Pressable
+                  testID="examples"
+                  accessibilityRole="button"
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    showExamples(true);
+                  }}
+                  style={s.examples}
+                >
+                  <Text style={[s.previous, muted, { fontSize: summarySize - 1 }]}>Examples</Text>
+                  <Feather name="chevron-down" color={colors.mutedForeground} size={20} />
+                </Pressable>
+                <Pressable
+                  testID="log-set"
+                  accessibilityRole="button"
+                  disabled={disabled}
+                  onPress={save}
+                  style={({ pressed }) => [s.log, { opacity: disabled ? 0.5 : pressed ? 0.75 : 1 }]}
+                >
+                  <Text style={[s.bold, { fontSize: narrow ? 22 : 25, color: logColors.ink }]}>
+                    Log set
+                  </Text>
+                </Pressable>
+              </View>
             </>
           ) : (
             <View style={[s.placeholder, border]}>
@@ -356,9 +382,7 @@ export default function LogScreen() {
         </View>
         <View style={[s.row, { marginTop: small ? 12 : 18, marginBottom: 9 }]}>
           <Text style={[s.heading, fg]}>TODAY</Text>
-          <Text style={[s.bold, muted, { fontSize: 16 }]}>
-            {setCountLabel(today.length)}
-          </Text>
+          <Text style={[s.bold, muted, { fontSize: 16 }]}>{setCountLabel(today.length)}</Text>
         </View>
         <View style={{ gap: 10 }}>
           {today.map((set) => (
@@ -451,16 +475,33 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     gap: 7,
   },
-  input: { width: '100%', textAlign: 'center', padding: 0, letterSpacing: -1 },
-  step: { width: 50, height: 50, borderRadius: 25, justifyContent: 'center', alignItems: 'center' },
+  summary: { flexShrink: 1, letterSpacing: -0.5 },
+  previous: {
+    fontFamily: 'Inter_600SemiBold',
+    flexShrink: 1,
+    letterSpacing: -0.4,
+    textAlign: 'right',
+  },
+  flash: { position: 'absolute', top: '100%', width: '100%', textAlign: 'center', fontSize: 14 },
+  counter: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  input: { flexShrink: 1, textAlign: 'center', padding: 0, letterSpacing: -1 },
+  step: { width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center' },
   examples: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
     gap: 4,
-    height: 28,
+    height: 44,
   },
   log: {
+    flex: 1,
+    height: 44,
     backgroundColor: logColors.yellow,
     borderRadius: 13,
     alignItems: 'center',
