@@ -11,24 +11,14 @@ import { AppState } from 'react-native';
 import type { Pattern } from '@/constants/patterns';
 import {
   initializeDatabase,
-  persistBand,
-  persistLastMovement,
   persistAppearance,
-  persistMovement,
-  persistMovementDefault,
-  persistMovementHidden,
-  persistCelebrations,
-  type CelebrationState,
   persistReminderSettings,
   persistSet,
   persistSetPatch,
-  removeBand,
-  removeMovement,
   removeSet,
 } from '@/lib/database';
 import {
   makeId,
-  type Load,
   type Movement,
   type ResistanceBand,
   type SetEntry,
@@ -43,24 +33,7 @@ import {
   type ReminderSettings,
 } from '@/lib/reminders';
 
-function seedMovements(): Movement[] {
-  const now = new Date().toISOString();
-  const seed: Array<[string, Pattern]> = [
-    ['Deep squat', 'squat'],
-    ['Banded Romanian deadlift', 'hinge'],
-    ['Push-up', 'horizontal push'],
-    ['Pike push-up', 'vertical push'],
-    ['Inverted row', 'horizontal pull'],
-    ['Pull-up', 'vertical pull'],
-  ];
-  return seed.map(([name, pattern]) => ({
-    id: makeId(),
-    name,
-    pattern,
-    createdAt: now,
-    hidden: false,
-  }));
-}
+import { categories, categoryId, createProgressLookup, liveRewards, type Reward } from './progress';
 
 interface TrainingState {
   ready: boolean;
@@ -70,20 +43,9 @@ interface TrainingState {
   bands: ResistanceBand[];
   lastMovementId: string | null;
   appearance: 'light' | 'dark' | 'system';
-  addMovement: (name: string, pattern: Pattern, defaultLoad?: Load) => Promise<Movement | null>;
-  deleteMovement: (id: string) => Promise<boolean>;
-  updateMovementDefaultLoad: (id: string, defaultLoad?: Load) => Promise<void>;
-  setMovementHidden: (id: string, hidden: boolean) => Promise<void>;
-  addBand: (name: string) => Promise<ResistanceBand | null>;
-  deleteBand: (id: string) => Promise<boolean>;
-  logSet: (input: {
-    movementId: string;
-    reps: number;
-    load?: Load;
-  }) => Promise<SetEntry>;
+  logSet: (pattern: Pattern, reps: number) => Promise<{ entry: SetEntry; rewards: Reward[] }>;
   updateSet: (id: string, patch: SetPatch) => Promise<void>;
   deleteSet: (id: string) => Promise<void>;
-  setLastMovementId: (id: string | null) => Promise<void>;
   setAppearance: (theme: 'light' | 'dark' | 'system') => Promise<void>;
   reminders: ReminderSettings;
   /** True after the user tried to turn reminders on and iOS notification permission was denied. */
@@ -94,9 +56,6 @@ interface TrainingState {
   /** Start must stay earlier than stop; callers clamp before calling. */
   setReminderWindow: (startAtMinutes: number, stopAtMinutes: number) => Promise<void>;
   setReminderWeekends: (weekends: boolean) => Promise<void>;
-  /** Celebrations already shown today (resets each local day). */
-  celebrationsToday: CelebrationState;
-  recordCelebration: (input: { movementId?: string; all?: boolean }) => Promise<void>;
 }
 
 /** Local calendar date as YYYY-MM-DD. */
@@ -104,10 +63,6 @@ export function localDateKey(date: Date = new Date()): string {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${date.getFullYear()}-${month}-${day}`;
-}
-
-function emptyCelebrations(): CelebrationState {
-  return { date: localDateKey(), movementIds: [], all: false };
 }
 
 function latestLoggedAt(sets: SetEntry[]): string | null {
@@ -138,9 +93,6 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
   const [reminders, setRemindersState] = useState<ReminderSettings>(DEFAULT_REMINDER_SETTINGS);
   const [reminderPermissionDenied, setReminderPermissionDenied] = useState(false);
   const remindersRef = useRef<ReminderSettings>(DEFAULT_REMINDER_SETTINGS);
-  const [celebrations, setCelebrations] = useState<CelebrationState>(emptyCelebrations);
-  const celebrationsRef = useRef<CelebrationState>(celebrations);
-
   const commitReminders = useCallback(async (next: ReminderSettings) => {
     await persistReminderSettings(next);
     remindersRef.current = next;
@@ -167,7 +119,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    initializeDatabase(seedMovements())
+    initializeDatabase(categories(new Date().toISOString()))
       .then((snapshot) => {
         if (!active) return;
         commitMovements(snapshot.movements);
@@ -177,10 +129,6 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
         setAppearanceState(snapshot.appearance);
         remindersRef.current = snapshot.reminders;
         setRemindersState(snapshot.reminders);
-        if (snapshot.celebrations && snapshot.celebrations.date === localDateKey()) {
-          celebrationsRef.current = snapshot.celebrations;
-          setCelebrations(snapshot.celebrations);
-        }
         setReady(true);
       })
       .catch((cause: unknown) => {
@@ -252,148 +200,34 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     [commitReminders, syncReminders],
   );
 
-  const recordCelebration = useCallback(
-    async (input: { movementId?: string; all?: boolean }): Promise<void> => {
-      const today = localDateKey();
-      const current =
-        celebrationsRef.current.date === today ? celebrationsRef.current : emptyCelebrations();
-      const next: CelebrationState = {
-        date: today,
-        movementIds:
-          input.movementId && !current.movementIds.includes(input.movementId)
-            ? [...current.movementIds, input.movementId]
-            : current.movementIds,
-        all: current.all || input.all === true,
-      };
-      celebrationsRef.current = next;
-      setCelebrations(next);
-      await persistCelebrations(next);
-    },
-    [],
-  );
-
-  const todayKey = localDateKey();
-  const celebrationsToday = useMemo<CelebrationState>(
-    () =>
-      celebrations.date === todayKey ? celebrations : { date: todayKey, movementIds: [], all: false },
-    [celebrations, todayKey],
-  );
-
-  const setLastMovementId = useCallback(async (id: string | null): Promise<void> => {
-    await persistLastMovement(id);
-    setLastMovementIdState(id);
-  }, []);
-
   const setAppearance = useCallback(async (theme: 'light' | 'dark' | 'system'): Promise<void> => {
     await persistAppearance(theme);
     setAppearanceState(theme);
   }, []);
 
-  const addMovement = useCallback(
-    async (name: string, pattern: Pattern, defaultLoad?: Load): Promise<Movement | null> => {
-      const trimmed = name.trim();
-      if (!trimmed) return null;
-      const movement: Movement = {
-        id: makeId(),
-        name: trimmed,
-        pattern,
-        createdAt: new Date().toISOString(),
-        hidden: false,
-        ...(defaultLoad ? { defaultLoad } : {}),
-      };
-      await persistMovement(movement);
-      commitMovements([...movementsRef.current, movement]);
-      return movement;
-    },
-    [commitMovements],
-  );
-
-  const deleteMovement = useCallback(
-    async (id: string): Promise<boolean> => {
-      const deleted = await removeMovement(id);
-      if (deleted) commitMovements(movementsRef.current.filter((movement) => movement.id !== id));
-      return deleted;
-    },
-    [commitMovements],
-  );
-
-  const updateMovementDefaultLoad = useCallback(
-    async (id: string, defaultLoad?: Load): Promise<void> => {
-      await persistMovementDefault(id, defaultLoad);
-      commitMovements(
-        movementsRef.current.map((movement) => {
-          if (movement.id !== id) return movement;
-          const { defaultLoad: _previous, ...withoutDefault } = movement;
-          return defaultLoad ? { ...withoutDefault, defaultLoad } : withoutDefault;
-        }),
-      );
-    },
-    [commitMovements],
-  );
-
-  const setMovementHidden = useCallback(
-    async (id: string, hidden: boolean): Promise<void> => {
-      await persistMovementHidden(id, hidden);
-      commitMovements(
-        movementsRef.current.map((movement) =>
-          movement.id === id ? { ...movement, hidden } : movement,
-        ),
-      );
-    },
-    [commitMovements],
-  );
-
-  const addBand = useCallback(
-    async (name: string): Promise<ResistanceBand | null> => {
-      const trimmed = name.trim();
-      if (!trimmed) return null;
-      const band: ResistanceBand = {
-        id: makeId(),
-        name: trimmed,
-        createdAt: new Date().toISOString(),
-      };
-      await persistBand(band);
-      commitBands([...bandsRef.current, band]);
-      return band;
-    },
-    [commitBands],
-  );
-
-  const deleteBand = useCallback(
-    async (id: string): Promise<boolean> => {
-      const band = bandsRef.current.find((candidate) => candidate.id === id);
-      if (!band) return false;
-      const deleted = await removeBand(id, band.name);
-      if (deleted) commitBands(bandsRef.current.filter((candidate) => candidate.id !== id));
-      return deleted;
-    },
-    [commitBands],
-  );
-
   const logSet = useCallback(
-    async (input: {
-      movementId: string;
-      reps: number;
-      load?: Load;
-    }): Promise<SetEntry> => {
-      const now = new Date().toISOString();
+    async (pattern: Pattern, reps: number) => {
+      if (!Number.isSafeInteger(reps) || reps < 1) throw new Error('Enter a positive rep count.');
+      const date = new Date();
+      const now = date.toISOString();
+      const lookup = createProgressLookup(movementsRef.current, setsRef.current);
+      const { earned, keys } = liveRewards(lookup, pattern, date, reps);
       const entry: SetEntry = {
         id: makeId(),
-        movementId: input.movementId,
-        reps: input.reps,
+        movementId: categoryId(pattern),
+        reps,
         performedAt: now,
         loggedAt: now,
         heavy: false,
         timestampEdited: false,
-        ...(input.load ? { load: input.load } : {}),
       };
-      await persistSet(entry);
+      const saved = await persistSet(entry, localDateKey(date), keys);
       commitSets([...setsRef.current, entry]);
-      setLastMovementIdState(input.movementId);
+      setLastMovementIdState(entry.movementId);
       // A current-time log restarts the reminder countdown and clears the badge.
       void clearBadge().catch(reportReminderError);
       void syncReminders().catch(reportReminderError);
-      return entry;
+      return { entry, rewards: earned.filter((_, i) => saved.includes(keys[i])) };
     },
     [commitSets, syncReminders],
   );
@@ -423,15 +257,9 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       bands,
       lastMovementId,
       appearance,
-      addMovement,
-      deleteMovement,
-      updateMovementDefaultLoad,
-      addBand,
-      deleteBand,
       logSet,
       updateSet,
       deleteSet,
-      setLastMovementId,
       setAppearance,
       reminders,
       reminderPermissionDenied,
@@ -439,9 +267,6 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       setReminderInterval,
       setReminderWindow,
       setReminderWeekends,
-      celebrationsToday,
-      recordCelebration,
-      setMovementHidden,
     }),
     [
       ready,
@@ -451,15 +276,9 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       bands,
       lastMovementId,
       appearance,
-      addMovement,
-      deleteMovement,
-      updateMovementDefaultLoad,
-      addBand,
-      deleteBand,
       logSet,
       updateSet,
       deleteSet,
-      setLastMovementId,
       setAppearance,
       reminders,
       reminderPermissionDenied,
@@ -467,9 +286,6 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       setReminderInterval,
       setReminderWindow,
       setReminderWeekends,
-      celebrationsToday,
-      recordCelebration,
-      setMovementHidden,
     ],
   );
 
@@ -480,17 +296,4 @@ export function useTraining(): TrainingState {
   const ctx = useContext(TrainingContext);
   if (!ctx) throw new Error('useTraining must be used within TrainingProvider');
   return ctx;
-}
-
-/** Sets performed today, sorted ascending by performedAt. */
-export function useTodaySets(): SetEntry[] {
-  const { sets } = useTraining();
-  return useMemo(() => {
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-    const startMs = start.getTime();
-    return sets
-      .filter((set) => new Date(set.performedAt).getTime() >= startMs)
-      .sort((a, b) => a.performedAt.localeCompare(b.performedAt));
-  }, [sets]);
 }

@@ -11,13 +11,9 @@ import {
 import { Feather } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
-import { PATTERN_COLORS } from '@/constants/patterns';
+import { PATTERN_COLORS, PATTERN_LABELS } from '@/constants/patterns';
 import { useColors } from '@/hooks/useColors';
 import { useTraining } from '@/lib/store';
-import type { Load } from '@/lib/types';
-
-type LoadMode = 'none' | 'pounds' | 'band';
-
 function fmt(date: Date): string {
   return date.toLocaleString([], {
     weekday: 'short',
@@ -32,26 +28,13 @@ export default function EditSetScreen() {
   const colors = useColors();
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { ready, sets, movements, bands, updateSet, deleteSet } = useTraining();
+  const { ready, sets, movements, updateSet, deleteSet } = useTraining();
 
   const set = useMemo(() => sets.find((entry) => entry.id === id) ?? null, [sets, id]);
   const movement = set
     ? movements.find((candidate) => candidate.id === set.movementId) ?? null
     : null;
-  const bandChoices = useMemo(() => {
-    const names = bands.map((band) => band.name);
-    if (set?.load?.kind === 'band' && !names.includes(set.load.band)) names.push(set.load.band);
-    return names;
-  }, [bands, set]);
-
   const [reps, setReps] = useState(set ? String(set.reps) : '');
-  const [loadMode, setLoadMode] = useState<LoadMode>(
-    set?.load?.kind === 'pounds' ? 'pounds' : set?.load?.kind === 'band' ? 'band' : 'none',
-  );
-  const [poundsText, setPoundsText] = useState(
-    set?.load?.kind === 'pounds' ? String(set.load.pounds) : '',
-  );
-  const [bandName, setBandName] = useState(set?.load?.kind === 'band' ? set.load.band : '');
   const [performedAt, setPerformedAt] = useState(
     set ? new Date(set.performedAt) : new Date(),
   );
@@ -77,37 +60,16 @@ export default function EditSetScreen() {
     setTimeChanged(true);
   };
 
-  const parsedLoad = (): Load | undefined | null => {
-    if (loadMode === 'none') return undefined;
-    if (loadMode === 'pounds') {
-      const pounds = Number.parseFloat(poundsText);
-      return Number.isFinite(pounds) && pounds > 0 ? { kind: 'pounds', pounds } : null;
-    }
-    return bandName ? { kind: 'band', band: bandName } : null;
-  };
-
   const onSave = async () => {
     const parsedReps = Number.parseInt(reps, 10);
     if (!Number.isFinite(parsedReps) || parsedReps <= 0) {
       Alert.alert('Invalid reps', 'Reps must be a positive number.');
       return;
     }
-    const load = parsedLoad();
-    if (load === null) {
-      Alert.alert(
-        'Invalid load',
-        loadMode === 'pounds'
-          ? 'Enter a positive weight in pounds.'
-          : 'Choose a resistance band.',
-      );
-      return;
-    }
-
     setSaving(true);
     try {
       await updateSet(set.id, {
         reps: parsedReps,
-        load,
         ...(timeChanged ? { performedAt: performedAt.toISOString() } : {}),
       });
       router.back();
@@ -152,7 +114,7 @@ export default function EditSetScreen() {
       <View style={styles.movementRow}>
         <View style={[styles.dot, { backgroundColor: color }]} />
         <Text style={[styles.movementName, { color: colors.foreground }]}>
-          {movement?.name ?? 'Unknown movement'}
+          {movement ? PATTERN_LABELS[movement.pattern] : 'Unknown movement'}
         </Text>
       </View>
 
@@ -169,96 +131,8 @@ export default function EditSetScreen() {
             borderColor: colors.border,
           },
         ]}
-        maxLength={3}
+        maxLength={4}
       />
-
-      <Text style={[styles.fieldLabel, styles.loadLabel, { color: colors.mutedForeground }]}>
-        LOAD
-      </Text>
-      <View style={styles.loadModeRow}>
-        {(['none', 'pounds', 'band'] as const).map((mode) => {
-          const active = loadMode === mode;
-          return (
-            <Pressable
-              key={mode}
-              onPress={() => setLoadMode(mode)}
-              style={[
-                styles.loadModeBtn,
-                {
-                  backgroundColor: active ? color : colors.card,
-                  borderColor: active ? color : colors.border,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.loadModeText,
-                  { color: active ? '#141414' : colors.foreground },
-                ]}
-              >
-                {mode === 'none' ? 'None' : mode === 'pounds' ? 'lb' : 'Band'}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      {loadMode === 'pounds' && (
-        <View style={styles.poundsRow}>
-          <TextInput
-            value={poundsText}
-            onChangeText={(value) => setPoundsText(value.replace(/[^0-9.]/g, ''))}
-            keyboardType="decimal-pad"
-            placeholder="0"
-            placeholderTextColor={colors.mutedForeground}
-            style={[
-              styles.poundsInput,
-              {
-                color: colors.foreground,
-                backgroundColor: colors.card,
-                borderColor: colors.border,
-              },
-            ]}
-            maxLength={6}
-          />
-          <Text style={[styles.unit, { color: colors.mutedForeground }]}>lb</Text>
-        </View>
-      )}
-
-      {loadMode === 'band' &&
-        (bandChoices.length > 0 ? (
-          <View style={styles.bandChoices}>
-            {bandChoices.map((name) => {
-              const active = bandName === name;
-              return (
-                <Pressable
-                  key={name}
-                  onPress={() => setBandName(name)}
-                  style={[
-                    styles.bandChoice,
-                    {
-                      backgroundColor: active ? color : colors.card,
-                      borderColor: active ? color : colors.border,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.bandChoiceText,
-                      { color: active ? '#141414' : colors.foreground },
-                    ]}
-                  >
-                    {name}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        ) : (
-          <Text style={[styles.noBands, { color: colors.mutedForeground }]}>
-            Add a band in Settings first.
-          </Text>
-        ))}
 
       <Text style={[styles.fieldLabel, styles.sectionLabel, { color: colors.mutedForeground }]}>
         PERFORMED AT
@@ -343,40 +217,6 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
     textAlign: 'center',
   },
-  loadLabel: { marginTop: 20 },
-  loadModeRow: { flexDirection: 'row', gap: 8 },
-  loadModeBtn: {
-    flex: 1,
-    height: 42,
-    borderRadius: 12,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  loadModeText: { fontSize: 14, fontFamily: 'Inter_600SemiBold' },
-  poundsRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 },
-  poundsInput: {
-    width: 130,
-    fontSize: 20,
-    fontFamily: 'Inter_700Bold',
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    textAlign: 'center',
-  },
-  unit: { fontSize: 14, fontFamily: 'Inter_500Medium' },
-  bandChoices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
-  bandChoice: {
-    minHeight: 38,
-    borderRadius: 19,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  bandChoiceText: { fontSize: 14, fontFamily: 'Inter_600SemiBold' },
-  noBands: { marginTop: 10, fontSize: 13, fontFamily: 'Inter_400Regular' },
   sectionLabel: { marginTop: 20 },
   timeCard: { borderRadius: 14, borderWidth: 1, padding: 14, gap: 10 },
   timeText: { fontSize: 16, fontFamily: 'Inter_600SemiBold' },

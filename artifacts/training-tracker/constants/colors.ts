@@ -3,12 +3,16 @@
  * Dark-first palette: deep graphite surfaces with a warm coral primary.
  */
 
+export const logColors = { yellow: '#ffda00', ink: '#0a0908', check: '#ffffff' };
 const colors = {
   light: {
     text: '#1a1b1e',
     tint: '#e8563f',
 
-    background: '#f6f5f2',
+    background: '#fffbf8',
+    outline: '#99999f',
+    reward: '#118117',
+    tab: '#086aff',
     foreground: '#1a1b1e',
 
     card: '#ffffff',
@@ -21,7 +25,7 @@ const colors = {
     secondaryForeground: '#2a2b2e',
 
     muted: '#ecebe7',
-    mutedForeground: '#75767a',
+    mutedForeground: '#656468',
 
     accent: '#ecebe7',
     accentForeground: '#2a2b2e',
@@ -38,6 +42,9 @@ const colors = {
     tint: '#ff6a4d',
 
     background: '#131417',
+    outline: '#62646e',
+    reward: '#66df7b',
+    tab: '#5aa4ff',
     foreground: '#f2f1ee',
 
     card: '#1d1e23',

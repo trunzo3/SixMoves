@@ -1,852 +1,471 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   Alert,
-  Animated,
+  AppState,
+  Keyboard,
+  Modal,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
-import { Feather } from '@expo/vector-icons';
+import { Feather, Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { PATTERN_COLORS, PATTERNS } from '@/constants/patterns';
+import {
+  EXAMPLES,
+  PATTERN_COLORS,
+  PATTERN_LABELS,
+  PATTERNS,
+  type Pattern,
+} from '@/constants/patterns';
+import { logColors } from '@/constants/colors';
 import { useColors } from '@/hooks/useColors';
-import { createProgressLookup, type Progress, type ProgressMode } from '@/lib/progress';
 import { useTraining } from '@/lib/store';
-import { getLocalMidnight, addDays } from '@/lib/calendar';
+import { comparison, createProgressLookup, daySets, guidance, setCountLabel, type Reward } from '@/lib/progress';
 import { formatClockMinutes, getReminderStatus } from '@/lib/reminders';
 import { AllMovementsCelebration, MovementConfetti } from '@/components/Celebration';
-import type { Load, Movement } from '@/lib/types';
 import { SetRow } from '@/components/SetRow';
+import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 
-type LoadMode = 'pounds' | 'band';
-
-function lastTimeLabel(lastDay: Date, today: Date): string {
-  if (lastDay.getTime() === addDays(today, -1).getTime()) return 'Yesterday';
-  const options: Intl.DateTimeFormatOptions = lastDay >= addDays(today, -6)
-    ? { weekday: 'short' }
-    : { month: 'short', day: 'numeric' };
-  return `Last time, ${lastDay.toLocaleDateString('en-US', options)}`;
-}
-
-function tileProgressText(progress: Progress): string {
-  if (progress.mode === 'beat') {
-    if (progress.done) return `Done · +${progress.over}`;
-    return progress.today > 0
-      ? `${progress.today} today · ${progress.toGo} to go`
-      : `${progress.toGo} to go`;
-  }
-  if (!progress.done) return '1 to go';
-  return progress.mode === 'welcome' ? 'Done · welcome back' : 'Done · first time';
-}
-
-function headerProgressText(progress: Progress): string | null {
-  if (progress.done) {
-    if (progress.mode === 'beat') return `beat last time by ${progress.over}`;
-    return progress.mode === 'welcome' ? 'welcome back' : 'first time';
-  }
-  if (progress.mode === 'beat') return ` · ${progress.toGo} to beat last time`;
-  if (progress.mode === 'welcome') return ' · 1 to come back';
-  return null;
-}
-
-const CELEBRATION_TEXT: Record<ProgressMode, string> = {
-  first: 'First time!',
-  welcome: 'Welcome back!',
-  beat: 'Beat last time!',
-};
-
-function reminderPillText(status: ReturnType<typeof getReminderStatus>, intervalMinutes: number): string {
+function reminderText(status: ReturnType<typeof getReminderStatus>, minutes: number) {
   if (status.state === 'off') return 'Reminders off';
-  if (status.state === 'active') return `Reminders on · every ${intervalMinutes} min`;
-  const at = formatClockMinutes(status.resumesAt.getHours() * 60 + status.resumesAt.getMinutes());
-  if (status.sameDay) return `Reminders paused until ${at}`;
-  const day = status.resumesAt.toLocaleDateString([], { weekday: 'short' });
-  return `Reminders paused until ${day} ${at}`;
+  if (status.state === 'active') return `Every ${minutes} min`;
+  const time = formatClockMinutes(status.resumesAt.getHours() * 60 + status.resumesAt.getMinutes());
+  const day = status.sameDay
+    ? ''
+    : status.resumesAt.toLocaleDateString('en-US', { weekday: 'short' }) + ' ';
+  return `Paused until ${day}${time}`;
 }
+
+const messages = {
+  first: 'First time!',
+  return: 'Welcome back!',
+  target: 'Goal reached!',
+  improved: 'Beat last time!',
+};
+const fit = { numberOfLines: 1, adjustsFontSizeToFit: true, minimumFontScale: 0.7 } as const;
+type Notice = { pattern: Pattern; event: Reward; id: string };
+
 export default function LogScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const {
-    ready,
-    error,
-    movements,
-    sets,
-    bands,
-    logSet,
-    reminders,
-    celebrationsToday,
-    recordCelebration,
-  } = useTraining();
+  const { width, height } = useWindowDimensions();
+  const small = height < 750;
+  const narrow = width < 370;
+  const { ready, error, movements, sets, logSet, reminders } = useTraining();
   const router = useRouter();
+  const [selected, select] = useState<Pattern | null>(null);
+  const [text, setText] = useState('1');
+  const [examples, showExamples] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const lock = useRef(false);
+  const [lastId, setLastId] = useState<string>();
+  const [now, setNow] = useState(() => new Date());
+  const [reduced, setReduced] = useState(true);
+  const [queue, setQueue] = useState<Notice[]>([]);
+  const notice = queue[0];
+  const dismiss = useCallback(() => setQueue((q) => q.slice(1)), []);
+  const root = useRef<View>(null);
+  const tiles = useRef(new Map<Pattern, View>());
+  const [burst, setBurst] = useState<{ x: number; y: number; id: string }>();
+  const reps = Number(text);
+  const disabled = !ready || saving || !selected || reps < 1;
+  const lookup = useMemo(() => createProgressLookup(movements, sets), [movements, sets]);
+  const byId = useMemo(() => new Map(movements.map((m) => [m.id, m])), [movements]);
+  const today = useMemo(() => daySets(sets, now), [sets, now]);
+  const progress = selected && lookup(selected, now);
+  const flash =
+    notice && notice.event !== 'all' && notice.pattern === selected
+      ? notice.event === 'improved' && progress && progress.mode === 'consecutive'
+        ? 'Beat yesterday!'
+        : messages[notice.event]
+      : null;
 
-  // Re-render each 30s so the reminder pill switches between on and paused on time.
-  const [clock, setClock] = useState(() => new Date());
   useEffect(() => {
-    const timer = setInterval(() => setClock(new Date()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
-  const reminderStatus = getReminderStatus(reminders, clock);
-
-  const [reduceMotion, setReduceMotion] = useState(false);
-  useEffect(() => {
-    let active = true;
-    void AccessibilityInfo.isReduceMotionEnabled().then((value) => {
-      if (active) setReduceMotion(value);
-    });
-    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+    const tick = () => setNow(new Date());
+    const timer = setInterval(tick, 15000);
+    const app = AppState.addEventListener('change', tick);
+    const motion = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduced);
+    void AccessibilityInfo.isReduceMotionEnabled().then(setReduced);
     return () => {
-      active = false;
-      subscription.remove();
+      clearInterval(timer);
+      app.remove();
+      motion.remove();
     };
   }, []);
-
-  const rootRef = useRef<View>(null);
-  const tileRefs = useRef(new Map<string, View>());
-  const [burst, setBurst] = useState<{ key: number; x: number; y: number; color: string } | null>(
-    null,
-  );
-  const [bigCelebration, setBigCelebration] = useState(false);
-  const [flashText, setFlashText] = useState('Logged');
-
-  const sortedMovements = useMemo(() => {
-    return [...movements].sort((a, b) => {
-      const patternDifference = PATTERNS.indexOf(a.pattern) - PATTERNS.indexOf(b.pattern);
-      if (patternDifference !== 0) return patternDifference;
-      return a.name.localeCompare(b.name);
-    });
-  }, [movements]);
-
-  const [movementId, setMovementId] = useState<string | null>(null);
-  const [reps, setReps] = useState(10);
-  const [repsText, setRepsText] = useState('10');
-  const [loadExpanded, setLoadExpanded] = useState(false);
-  const [loadMode, setLoadMode] = useState<LoadMode>('pounds');
-  const [poundsText, setPoundsText] = useState('');
-  const [bandName, setBandName] = useState('');
-  const [isLogging, setIsLogging] = useState(false);
-  const logLock = useRef(false);
-  const cooldown = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => {
-    if (cooldown.current) clearTimeout(cooldown.current);
-  }, []);
-  const [flashColor, setFlashColor] = useState(colors.primary);
-  const flash = useRef(new Animated.Value(0)).current;
-  const [lastLoggedId, setLastLoggedId] = useState<string | null>(null);
-
-  const selected = sortedMovements.find((movement) => movement.id === movementId) ?? null;
-  const patternColor = selected ? PATTERN_COLORS[selected.pattern] : colors.primary;
-  const visibleMovements = sortedMovements.filter((movement) => !movement.hidden);
-  const compactTiles = visibleMovements.length > 6;
-
-  const todayMidnight = getLocalMidnight();
-  const tomorrowMidnight = addDays(todayMidnight, 1);
-  const todayStart = todayMidnight.getTime();
-  const todayEnd = tomorrowMidnight.getTime();
-  const movementsById = new Map(movements.map((movement) => [movement.id, movement]));
-  const todaySets = sets.filter(set => {
-    const time = new Date(set.performedAt).getTime();
-    return time >= todayStart && time < todayEnd;
-  });
-  const progressFor = useMemo(() => createProgressLookup(movements, sets), [movements, sets]);
-  const progressOf = (movement: Movement, extra = 0) => progressFor(movement, todayMidnight, extra);
-  const selectedProgress = selected ? progressOf(selected) : null;
-
-  todaySets.sort(
-    (a, b) => b.performedAt.localeCompare(a.performedAt) || b.loggedAt.localeCompare(a.loggedAt),
-  );
-
-  const resetLoad = () => {
-    setLoadExpanded(false);
-    setLoadMode('pounds');
-    setPoundsText('');
-    setBandName('');
-  };
-
-  const selectMovement = (movement: Movement) => {
-    let lastReps = 10;
-    for (let index = sets.length - 1; index >= 0; index -= 1) {
-      if (sets[index]?.movementId === movement.id) {
-        lastReps = sets[index]!.reps;
-        break;
-      }
-    }
-    setMovementId(movement.id);
-    setReps(lastReps);
-    setRepsText(String(lastReps));
-
-    if (movement.defaultLoad?.kind === 'pounds') {
-      setLoadExpanded(true);
-      setLoadMode('pounds');
-      setPoundsText(String(movement.defaultLoad.pounds));
-      setBandName('');
-    } else if (movement.defaultLoad?.kind === 'band') {
-      setLoadExpanded(true);
-      setLoadMode('band');
-      setBandName(movement.defaultLoad.band);
-      setPoundsText('');
-    } else {
-      resetLoad();
-    }
-    if (Platform.OS !== 'web') void Haptics.selectionAsync();
-  };
-
-  const adjustReps = (delta: number) => {
-    const next = Math.max(1, reps + delta);
-    setReps(next);
-    setRepsText(String(next));
-    if (Platform.OS !== 'web') void Haptics.selectionAsync();
-  };
-
-  const onRepsText = (text: string) => {
-    const clean = text.replace(/[^0-9]/g, '');
-    setRepsText(clean);
-    const parsed = Number.parseInt(clean, 10);
-    setReps(Number.isFinite(parsed) ? parsed : 0);
-  };
-
-  const selectedLoad = (): Load | undefined => {
-    if (!loadExpanded) return undefined;
-    if (loadMode === 'pounds') {
-      const pounds = Number.parseFloat(poundsText);
-      return Number.isFinite(pounds) && pounds > 0 ? { kind: 'pounds', pounds } : undefined;
-    }
-    return bandName ? { kind: 'band', band: bandName } : undefined;
-  };
-
-  const logDisabled = !selected || isLogging || reps <= 0;
-  const commitSet = async () => {
-    if (!selected || logDisabled || logLock.current) return;
-    const load = selectedLoad();
-    if (loadExpanded && !load) {
-      Alert.alert(
-        'Choose a load',
-        loadMode === 'pounds'
-          ? 'Enter a positive weight in pounds.'
-          : 'Choose a resistance band.',
-      );
-      return;
-    }
-
-    // Progress before this set, for the celebrations (live logs only).
-    const before = progressOf(selected);
-    const after = progressOf(selected, reps);
-    const becameDone = !before.done && after.done;
-    const counted = visibleMovements;
-    const allDoneAfter =
-      counted.length >= 2 &&
-      counted.some((movement) => movement.id === selected.id) &&
-      counted.every((movement) =>
-        movement.id === selected.id ? after.done : progressOf(movement).done,
-      );
-    const celebrateAll = becameDone && allDoneAfter && !celebrationsToday.all;
-    const celebrateOne =
-      becameDone && !celebrateAll && !celebrationsToday.movementIds.includes(selected.id);
-
-    logLock.current = true;
-    setIsLogging(true);
-    try {
-      const logged = await logSet({
-        movementId: selected.id,
-        reps,
-        ...(load ? { load } : {}),
-      });
-      const celebrating = celebrateAll || celebrateOne;
-      if (Platform.OS !== 'web') {
-        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        if (celebrating) {
-          setTimeout(() => {
-            void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          }, 150);
-        }
-      }
-      if (celebrating) {
-        void recordCelebration({ movementId: selected.id, all: celebrateAll }).catch(
-          (cause: unknown) => console.warn('Could not save celebration', cause),
+  useEffect(() => {
+    if (!notice || notice.event === 'all') return;
+    const timer = setTimeout(dismiss, 1800);
+    const tile = tiles.current.get(notice.pattern);
+    if (tile && !reduced)
+      root.current?.measureInWindow((left, top) => {
+        tile.measureInWindow((x, y, w, h) =>
+          setBurst({ id: notice.id, x: x - left + w / 2, y: y - top + h / 2 }),
         );
-      }
-      if (celebrateAll) setBigCelebration(true);
-      if (celebrateOne && !reduceMotion) {
-        const color = PATTERN_COLORS[selected.pattern];
-        const tile = tileRefs.current.get(selected.id);
-        const root = rootRef.current;
-        if (tile && root) {
-          root.measureInWindow((rootX, rootY) => {
-            tile.measureInWindow((x, y, width, height) => {
-              setBurst({ key: Date.now(), x: x - rootX + width / 2, y: y - rootY + height / 2, color });
-            });
-          });
-        }
-      }
-      setFlashText(celebrating ? CELEBRATION_TEXT[after.mode] : 'Logged');
-      setLastLoggedId(logged.id);
-      setFlashColor(PATTERN_COLORS[selected.pattern]);
-      setMovementId(null);
-      setReps(10);
-      setRepsText('10');
-      resetLoad();
-      flash.stopAnimation();
-      flash.setValue(1);
-      if (celebrating) {
-        Animated.sequence([
-          Animated.delay(1500),
-          Animated.timing(flash, { toValue: 0, duration: 500, useNativeDriver: true }),
-        ]).start();
-      } else {
-        Animated.timing(flash, {
-          toValue: 0,
-          duration: 900,
-          useNativeDriver: true,
-        }).start();
+      });
+    return () => clearTimeout(timer);
+  }, [notice, dismiss, reduced]);
+
+  function choose(pattern: Pattern) {
+    Keyboard.dismiss();
+    select(selected === pattern ? null : pattern);
+    const latest = sets.reduce<(typeof sets)[number] | undefined>(
+      (last, set) =>
+        byId.get(set.movementId)?.pattern === pattern &&
+        (!last || set.performedAt >= last.performedAt)
+          ? set
+          : last,
+      undefined,
+    );
+    setText(String(latest?.reps ?? 1));
+    if (Platform.OS !== 'web') void Haptics.selectionAsync();
+  }
+  async function save() {
+    if (!selected || disabled || lock.current) return;
+    lock.current = true;
+    setSaving(true);
+    Keyboard.dismiss();
+    try {
+      const { entry, rewards } = await logSet(selected, reps);
+      setNow(new Date());
+      setLastId(entry.id);
+      setQueue((q) => [
+        ...q,
+        ...rewards.map((event) => ({ pattern: selected, event, id: entry.id + event })),
+      ]);
+      if (Platform.OS !== 'web') {
+        const success = () =>
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        success();
+        if (rewards.length) setTimeout(success, 150);
       }
     } catch (cause) {
-      Alert.alert('Could not log set', cause instanceof Error ? cause.message : 'Unknown error');
+      Alert.alert('Could not log set', String(cause));
     } finally {
-      cooldown.current = setTimeout(() => {
-        logLock.current = false;
-        setIsLogging(false);
-      }, 1000);
+      lock.current = false;
+      setSaving(false);
     }
-  };
-
-  useEffect(() => {
-    if (!burst) return;
-    const timer = setTimeout(() => setBurst(null), 1600);
-    return () => clearTimeout(timer);
-  }, [burst]);
-
-  if (ready && error) {
-    return (
-      <View style={[styles.centered, { backgroundColor: colors.background }]}>
-        <Text style={[styles.errorTitle, { color: colors.foreground }]}>Storage unavailable</Text>
-        <Text style={[styles.errorText, { color: colors.mutedForeground }]}>{error.message}</Text>
-      </View>
-    );
   }
-
+  if (error)
+    return (
+      <Text style={{ padding: 50, color: colors.foreground }}>
+        Storage unavailable: {error.message}
+      </Text>
+    );
+  const fg = { color: colors.foreground },
+    muted = { color: colors.mutedForeground };
+  const border = { borderColor: colors.outline };
+  const size = width < 345 ? 14 : narrow ? 15 : width < 390 ? 16 : 17;
+  const slot = small ? 184 : 212;
   return (
     <View
-      ref={rootRef}
-      style={[
-        styles.container,
-        {
-          backgroundColor: colors.background,
-          paddingTop: Platform.OS === 'web' ? 67 : insets.top,
-        },
-      ]}
+      ref={root}
+      style={{
+        flex: 1,
+        backgroundColor: colors.background,
+        paddingTop: Platform.OS === 'web' ? 67 : insets.top,
+      }}
     >
-      <ScrollView
+      <KeyboardAwareScrollViewCompat
+        bottomOffset={105}
         keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={[
-          styles.scrollContent,
-          { paddingBottom: Platform.OS === 'web' ? 96 : 82 + insets.bottom * 0.25 },
-        ]}
+        contentContainerStyle={{
+          paddingHorizontal: narrow ? 10 : 15,
+          paddingTop: small ? 4 : 10,
+          paddingBottom: 18,
+        }}
       >
-        <Pressable
-          testID="reminder-pill"
-          accessibilityRole="button"
-          accessibilityHint="Opens reminder settings"
-          onPress={() => router.navigate({ pathname: '/settings', params: { section: 'reminders' } })}
-          hitSlop={6}
-          style={({ pressed }) => [
-            styles.reminderPill,
-            {
-              backgroundColor: reminderStatus.state === 'active' ? colors.foreground : colors.secondary,
-              opacity: pressed ? 0.7 : 1,
-            },
-          ]}
-        >
-          <Feather
-            name={reminderStatus.state === 'off' ? 'bell-off' : 'bell'}
-            size={13}
-            color={reminderStatus.state === 'active' ? colors.background : colors.mutedForeground}
-          />
-          <Text
-            style={[
-              styles.reminderPillText,
-              { color: reminderStatus.state === 'active' ? colors.background : colors.mutedForeground },
-            ]}
-          >
-            {reminderPillText(reminderStatus, reminders.intervalMinutes)}
-          </Text>
-          <Feather
-            name="chevron-right"
-            size={13}
-            color={reminderStatus.state === 'active' ? colors.background : colors.mutedForeground}
-          />
-        </Pressable>
-
-        <View style={styles.header}>
-          <View style={{ flex: 1 }}>
-            <View style={styles.headerTop}>
-              <Text style={[styles.headerLabel, { color: colors.mutedForeground }]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.85} ellipsizeMode="clip">
-                {selected ? selected.name.toUpperCase() : 'SELECT A MOVEMENT'}
-              </Text>
-              {movementId && (
-                <Pressable onPress={() => setMovementId(null)} hitSlop={8}>
-                  <Feather name="x" size={14} color={colors.mutedForeground} />
-                </Pressable>
-              )}
-            </View>
-            {selected && selectedProgress && (
-              <View style={styles.headerStats}>
-                <Text style={[styles.headerTotal, { color: colors.foreground }]}>
-                  {selectedProgress.today}{' '}
-                  <Text style={[styles.headerUnit, { color: colors.mutedForeground }]}>
-                    reps today
-                    {!selectedProgress.done ? (headerProgressText(selectedProgress) ?? '') : ''}
-                  </Text>
-                </Text>
-                {selectedProgress.done && (
-                  <View style={styles.beatRow}>
-                    <Text style={[styles.headerUnit, { color: colors.mutedForeground }]}>·</Text>
-                    <Feather name="check-circle" size={15} color={patternColor} />
-                    <Text style={[styles.headerUnit, { color: patternColor }]}>
-                      {headerProgressText(selectedProgress)}
-                    </Text>
-                  </View>
-                )}
-              </View>
-            )}
-            {selectedProgress?.lastDay && (
-              <Text style={[styles.lastTime, { color: colors.mutedForeground }]}>
-                {lastTimeLabel(selectedProgress.lastDay, todayMidnight)}: {selectedProgress.lastReps}
-              </Text>
-            )}
-          </View>
-          <Animated.View style={{ opacity: flash, position: 'absolute', right: 0, bottom: 8 }}>
-            <Text style={[styles.loggedFlash, { color: flashColor }]}>{flashText}</Text>
-          </Animated.View>
-        </View>
-
-        <View style={styles.repsBlock}>
+        <View style={[s.row, { marginBottom: small ? 10 : 15 }]}>
+          <Text style={[s.heading, fg, { fontSize: narrow ? 18 : 21 }]}>MOVEMENT</Text>
           <Pressable
-            onPress={() => adjustReps(-1)}
-            onLongPress={() => adjustReps(-5)}
-            style={({ pressed }) => [
-              styles.stepBtn,
-              { backgroundColor: colors.secondary, opacity: pressed ? 0.7 : 1 },
-            ]}
+            testID="reminder-pill"
+            accessibilityRole="button"
+            accessibilityHint="Open reminder settings"
+            hitSlop={5}
+            onPress={() =>
+              router.navigate({ pathname: '/settings', params: { section: 'reminders' } })
+            }
+            style={[s.bell, border]}
           >
-            <Text style={[styles.stepBtnText, { color: colors.foreground }]}>−</Text>
-          </Pressable>
-          <View style={styles.repsCenter}>
-            <TextInput
-              value={repsText}
-              onChangeText={onRepsText}
-              keyboardType="number-pad"
-              returnKeyType="done"
-              style={[styles.repsInput, { color: colors.foreground }]}
-              maxLength={3}
-              selectTextOnFocus
-            />
-            <Text style={[styles.repsLabel, { color: colors.mutedForeground }]}>reps</Text>
-          </View>
-          <Pressable
-            onPress={() => adjustReps(1)}
-            onLongPress={() => adjustReps(5)}
-            style={({ pressed }) => [
-              styles.stepBtn,
-              { backgroundColor: colors.secondary, opacity: pressed ? 0.7 : 1 },
-            ]}
-          >
-            <Text style={[styles.stepBtnText, { color: colors.foreground }]}>+</Text>
+            <Feather name="bell" color={colors.foreground} size={20} />
+            <Text {...fit} style={[s.bold, fg, { flexShrink: 1, fontSize: size }]}>
+              {reminderText(getReminderStatus(reminders, now), reminders.intervalMinutes)}
+            </Text>
           </Pressable>
         </View>
-
-        <View style={styles.loadArea}>
-          {!loadExpanded ? (
-            <Pressable
-              onPress={() => setLoadExpanded(true)}
-              style={({ pressed }) => [styles.addLoad, { opacity: pressed ? 0.65 : 1 }]}
-            >
-              <Feather name="plus" size={14} color={colors.mutedForeground} />
-              <Text style={[styles.addLoadText, { color: colors.mutedForeground }]}>add load</Text>
-            </Pressable>
-          ) : (
-            <View style={styles.loadExpanded}>
-              <View style={styles.loadModeRow}>
-                {(['pounds', 'band'] as const).map((mode) => {
-                  const active = loadMode === mode;
-                  return (
-                    <Pressable
-                      key={mode}
-                      onPress={() => setLoadMode(mode)}
+        <View style={{ gap: small ? 8 : 12 }}>
+          {[0, 2, 4].map((start) => (
+            <View key={start} style={s.row}>
+              {PATTERNS.slice(start, start + 2).map((pattern) => {
+                const checked = lookup(pattern, now).checked;
+                const active = pattern === selected;
+                const color = PATTERN_COLORS[pattern];
+                const label = PATTERN_LABELS[pattern];
+                return (
+                  <Pressable
+                    key={pattern}
+                    ref={(el) => {
+                      if (el) tiles.current.set(pattern, el);
+                      else tiles.current.delete(pattern);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    accessibilityLabel={`${label}${checked ? ', checked today' : ''}`}
+                    onPress={() => choose(pattern)}
+                    style={({ pressed }) => [
+                      s.tile,
+                      {
+                        height: small ? 46 : 55,
+                        gap: narrow ? 5 : 8,
+                        paddingHorizontal: narrow ? 6 : 9,
+                        backgroundColor: active
+                          ? color + (colors.isDark ? '3b' : '24')
+                          : colors.card,
+                        borderColor: active ? colors.foreground : colors.outline,
+                        borderWidth: active ? 2 : 1,
+                        opacity: pressed ? 0.7 : 1,
+                      },
+                    ]}
+                  >
+                    <View
                       style={[
-                        styles.loadModeBtn,
+                        s.circle,
                         {
-                          backgroundColor: active ? colors.foreground : colors.secondary,
-                          borderColor: active ? colors.foreground : colors.border,
+                          width: narrow ? 19 : 23,
+                          height: narrow ? 19 : 23,
+                          borderColor: color,
+                          backgroundColor: checked ? color : 'transparent',
                         },
                       ]}
                     >
-                      <Text
-                        style={[
-                          styles.loadModeText,
-                          { color: active ? colors.background : colors.mutedForeground },
-                        ]}
-                      >
-                        {mode === 'pounds' ? 'lb' : 'Band'}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-                <Pressable onPress={resetLoad} hitSlop={8} style={styles.clearLoad}>
-                  <Feather name="x" size={17} color={colors.mutedForeground} />
-                </Pressable>
-              </View>
-              {loadMode === 'pounds' ? (
-                <View style={styles.poundsRow}>
-                  <TextInput
-                    value={poundsText}
-                    onChangeText={(text) => setPoundsText(text.replace(/[^0-9.]/g, ''))}
-                    keyboardType="decimal-pad"
-                    returnKeyType="done"
-                    placeholder="0"
-                    placeholderTextColor={colors.mutedForeground}
-                    style={[
-                      styles.poundsInput,
-                      {
-                        color: colors.foreground,
-                        backgroundColor: colors.card,
-                        borderColor: colors.border,
-                      },
-                    ]}
-                    maxLength={6}
-                  />
-                  <Text style={[styles.loadUnit, { color: colors.mutedForeground }]}>lb</Text>
-                </View>
-              ) : bands.length > 0 ? (
-                <View style={styles.bandRow}>
-                  {bands.map((band) => {
-                    const active = band.name === bandName;
-                    return (
-                      <Pressable
-                        key={band.id}
-                        onPress={() => setBandName(band.name)}
-                        style={[
-                          styles.bandBtn,
-                          {
-                            backgroundColor: active ? patternColor : colors.card,
-                            borderColor: active ? patternColor : colors.border,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.bandBtnText,
-                            { color: active ? '#141414' : colors.foreground },
-                          ]}
-                        >
-                          {band.name}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              ) : (
-                <Text style={[styles.noBands, { color: colors.mutedForeground }]}>
-                  Add band names in Settings first.
-                </Text>
-              )}
+                      {checked && (
+                        <Ionicons
+                          name="checkmark-sharp"
+                          size={narrow ? 16 : 19}
+                          color={logColors.check}
+                        />
+                      )}
+                    </View>
+                    <Text
+                      {...fit}
+                      style={[s.bold, fg, { fontSize: size, flexShrink: 1, letterSpacing: -0.55 }]}
+                    >
+                      {label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </View>
-          )}
+          ))}
         </View>
-
-        <View style={styles.movementArea}>
-          <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>MOVEMENT</Text>
-          <View style={styles.movementGrid}>
-            {visibleMovements.map((movement) => {
-              const active = movement.id === movementId;
-              const color = PATTERN_COLORS[movement.pattern];
-              const progress = progressOf(movement);
-              const subtitle = tileProgressText(progress);
-              return (
-                <Pressable
-                  key={movement.id}
-                  ref={(node) => {
-                    if (node) tileRefs.current.set(movement.id, node);
-                    else tileRefs.current.delete(movement.id);
-                  }}
-                  onPress={() => selectMovement(movement)}
-                  style={({ pressed }) => [
-                    styles.movementTile,
-                    compactTiles && styles.compactMovementTile,
-                    {
-                      backgroundColor: progress.done ? colors.card : color,
-                      borderColor: active ? colors.foreground : color,
-                      borderWidth: active ? 3 : progress.done ? 2 : 1,
-                      opacity: pressed ? 0.78 : active || progress.done ? 1 : 0.84,
-                    },
+        <View style={{ height: slot, marginTop: small ? 10 : 16, justifyContent: 'space-between' }}>
+          {selected && progress ? (
+            <>
+              <View style={{ alignItems: 'center' }}>
+                <Text
+                  {...fit}
+                  style={[s.bold, fg, { fontSize: narrow ? 17 : 20, letterSpacing: -0.6 }]}
+                >
+                  {comparison(progress, now)}
+                </Text>
+                <Text
+                  {...fit}
+                  accessibilityLiveRegion="polite"
+                  style={[
+                    s.bold,
+                    flash ? { color: colors.reward } : muted,
+                    { fontSize: small ? 15 : 16, marginTop: 2 },
                   ]}
                 >
-                  {progress.done ? (
-                    <View style={styles.doneNameRow}>
-                      <Feather name="check-circle" size={14} color={color} />
-                      <Text
-                        style={[styles.movementName, styles.movementNameWithToday, styles.doneName, { color }]}
-                        numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.85} ellipsizeMode="clip"
-                      >
-                        {movement.name}
-                      </Text>
-                    </View>
-                  ) : (
-                    <Text
-                      style={[styles.movementName, styles.movementNameWithToday]}
-                      numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.85} ellipsizeMode="clip"
-                    >
-                      {movement.name}
-                    </Text>
-                  )}
-                  <Text
-                    style={[styles.movementToday, progress.done && { color }]}
-                    numberOfLines={1}
-                  >
-                    {subtitle}
-                  </Text>
+                  {flash ?? guidance(progress)}
+                </Text>
+              </View>
+              <View style={[s.row, { paddingHorizontal: '10%' }]}>
+                <Pressable
+                  accessibilityLabel="Decrease reps"
+                  accessibilityRole="button"
+                  style={[s.step, { backgroundColor: colors.secondary }]}
+                  onPress={() => setText(String(Math.max(1, reps - 1)))}
+                  onLongPress={() => setText(String(Math.max(1, reps - 5)))}
+                >
+                  <Feather name="minus" size={28} color={colors.foreground} />
                 </Pressable>
-              );
-            })}
-          </View>
-        </View>
-
-        <Pressable
-          testID="log-set"
-          accessibilityRole="button"
-          disabled={logDisabled}
-          onPress={commitSet}
-          style={({ pressed }) => [
-            styles.logButton,
-            {
-              backgroundColor: selected ? patternColor : colors.secondary,
-              opacity: logDisabled ? 0.55 : pressed ? 0.72 : 1,
-            },
-          ]}
-        >
-          <Text style={[styles.logText, { color: selected ? '#141414' : colors.mutedForeground }]}>Log set</Text>
-        </Pressable>
-
-        <View style={styles.todayArea}>
-          <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>TODAY</Text>
-          {todaySets.length > 0 ? (
-            <View style={styles.todayList}>
-              {todaySets.map((set) => (
-                <SetRow
-                  key={set.id}
-                  set={set}
-                  movement={movementsById.get(set.movementId)}
-                  highlight={set.id === lastLoggedId}
-                />
-              ))}
-            </View>
+                <View style={{ flex: 1, alignItems: 'center' }}>
+                  <TextInput
+                    accessibilityLabel="Reps this set"
+                    value={text}
+                    keyboardType="number-pad"
+                    maxLength={4}
+                    selectTextOnFocus
+                    onChangeText={(value) => setText(value.replace(/\D/g, ''))}
+                    style={[
+                      s.bold,
+                      fg,
+                      s.input,
+                      { fontSize: text.length > 3 ? 36 : small ? 46 : 56, height: small ? 51 : 61 },
+                    ]}
+                  />
+                  <Text style={[s.bold, muted, { fontSize: small ? 14 : 16 }]}>Reps this set</Text>
+                </View>
+                <Pressable
+                  accessibilityLabel="Increase reps"
+                  accessibilityRole="button"
+                  style={[s.step, { backgroundColor: colors.secondary }]}
+                  onPress={() => setText(String(Math.min(9999, reps + 1)))}
+                  onLongPress={() => setText(String(Math.min(9999, reps + 5)))}
+                >
+                  <Feather name="plus" size={28} color={colors.foreground} />
+                </Pressable>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  Keyboard.dismiss();
+                  showExamples(true);
+                }}
+                style={s.examples}
+              >
+                <Text style={[s.bold, muted, { fontSize: 15 }]}>See examples</Text>
+                <Feather name="chevron-down" color={colors.mutedForeground} size={19} />
+              </Pressable>
+              <Pressable
+                testID="log-set"
+                accessibilityRole="button"
+                disabled={disabled}
+                onPress={save}
+                style={({ pressed }) => [
+                  s.log,
+                  { height: small ? 44 : 49, opacity: disabled ? 0.5 : pressed ? 0.75 : 1 },
+                ]}
+              >
+                <Text style={[s.bold, { fontSize: 26, color: logColors.ink }]}>Log set</Text>
+              </Pressable>
+            </>
           ) : (
-            <Text style={[styles.todayEmpty, { color: colors.mutedForeground }]}>
-              No sets logged today.
-            </Text>
+            <View style={[s.placeholder, border]}>
+              <Feather name="arrow-up" size={23} color={colors.mutedForeground} />
+              <Text style={[s.bold, muted, { fontSize: size }]}>Tap a movement to log a set</Text>
+            </View>
           )}
         </View>
-      </ScrollView>
-
-      {burst && (
-        <MovementConfetti key={burst.key} x={burst.x} y={burst.y} color={burst.color} />
+        <View style={[s.row, { marginTop: small ? 12 : 18, marginBottom: 9 }]}>
+          <Text style={[s.heading, fg]}>TODAY</Text>
+          <Text style={[s.bold, muted, { fontSize: 16 }]}>
+            {setCountLabel(today.length)}
+          </Text>
+        </View>
+        <View style={{ gap: 10 }}>
+          {today.map((set) => (
+            <SetRow
+              key={set.id}
+              set={set}
+              movement={byId.get(set.movementId)}
+              highlight={set.id === lastId}
+            />
+          ))}
+          {!today.length && <Text style={[muted, { fontSize: 15 }]}>No sets logged today.</Text>}
+        </View>
+      </KeyboardAwareScrollViewCompat>
+      <Modal
+        transparent
+        visible={examples}
+        animationType="none"
+        onRequestClose={() => showExamples(false)}
+      >
+        <Pressable style={s.scrim} onPress={() => showExamples(false)}>
+          <View style={[s.sheet, { backgroundColor: colors.card }]}>
+            <View style={s.row}>
+              <Text style={[s.heading, fg]}>{selected && PATTERN_LABELS[selected]}</Text>
+              <Feather name="x" size={24} color={colors.foreground} />
+            </View>
+            {selected &&
+              EXAMPLES[selected].map((item) => (
+                <Text key={item} style={[fg, { fontSize: 18, fontFamily: 'Inter_500Medium' }]}>
+                  {item}
+                </Text>
+              ))}
+          </View>
+        </Pressable>
+      </Modal>
+      {burst && burst.id === notice?.id && !reduced && (
+        <MovementConfetti
+          key={burst.id}
+          x={burst.x}
+          y={burst.y}
+          color={PATTERN_COLORS[notice.pattern]}
+        />
+      )}
+      {notice && notice.event !== 'all' && notice.pattern !== selected && (
+        <View style={[s.toast, { backgroundColor: colors.card, borderColor: colors.outline }]}>
+          <Text accessibilityLiveRegion="polite" style={[s.bold, { color: colors.reward }]}>
+            {PATTERN_LABELS[notice.pattern]} · {messages[notice.event]}
+          </Text>
+        </View>
       )}
       <AllMovementsCelebration
-        visible={bigCelebration}
-        reduceMotion={reduceMotion}
-        onDone={() => setBigCelebration(false)}
+        visible={notice?.event === 'all'}
+        reduceMotion={reduced}
+        onDone={dismiss}
       />
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  scrollContent: { paddingHorizontal: 16 },
-  reminderPill: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    height: 28,
-    paddingHorizontal: 11,
-    borderRadius: 14,
-    marginTop: 8,
-  },
-  reminderPillText: { fontSize: 12, fontFamily: 'Inter_600SemiBold' },
-  beatRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  doneNameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    maxWidth: '100%',
-  },
-  doneName: { flexShrink: 1 },
-  centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  errorTitle: { fontSize: 20, fontFamily: 'Inter_700Bold' },
-  errorText: {
-    marginTop: 8,
-    fontSize: 14,
-    fontFamily: 'Inter_400Regular',
-    textAlign: 'center',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    paddingTop: 8,
-    position: 'relative',
-    minHeight: 80,
-  },
-  headerTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingRight: 60,
-  },
-  headerStats: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 12,
-    flexWrap: 'wrap',
-  },
-  headerLabel: { flexShrink: 1, fontSize: 11, fontFamily: 'Inter_600SemiBold', letterSpacing: 1.4 },
-  headerTotal: { fontSize: 34, fontFamily: 'Inter_700Bold', lineHeight: 39 },
-  headerUnit: { fontSize: 16, fontFamily: 'Inter_500Medium' },
-  statBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-    marginBottom: 4,
-  },
-  statBadgeText: {
-    fontSize: 13,
-    fontFamily: 'Inter_600SemiBold',
-  },
-  loggedFlash: { fontSize: 15, fontFamily: 'Inter_600SemiBold', paddingBottom: 6 },
-  repsBlock: {
-    height: 78,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 4,
-  },
-  stepBtn: {
-    width: 62,
-    height: 62,
-    borderRadius: 31,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepBtnText: { fontSize: 31, fontFamily: 'Inter_500Medium', lineHeight: 36 },
-  repsCenter: { width: 138, alignItems: 'center', justifyContent: 'center' },
-  repsInput: {
-    width: 138,
-    height: 62,
-    fontSize: 54,
-    lineHeight: 60,
-    fontFamily: 'Inter_700Bold',
-    textAlign: 'center',
-    padding: 0,
-  },
-  repsLabel: { fontSize: 12, fontFamily: 'Inter_500Medium', marginTop: -7 },
-  loadArea: { minHeight: 42, justifyContent: 'center' },
-  addLoad: {
+const s = StyleSheet.create({
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  toast: {
+    position: 'absolute',
     alignSelf: 'center',
+    bottom: 8,
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 10,
+    pointerEvents: 'none',
+  },
+  heading: { fontFamily: 'Inter_700Bold', fontSize: 21, letterSpacing: -0.45 },
+  bold: { fontFamily: 'Inter_700Bold' },
+  bell: {
     flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    borderWidth: 1,
+    borderRadius: 24,
+    paddingHorizontal: 12,
+    height: 36,
+    flexShrink: 1,
+  },
+  tile: { flex: 1, flexDirection: 'row', alignItems: 'center', borderRadius: 10 },
+  circle: { borderRadius: 20, borderWidth: 3, alignItems: 'center', justifyContent: 'center' },
+  placeholder: {
+    flex: 1,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: 7,
+  },
+  input: { width: '100%', textAlign: 'center', padding: 0, letterSpacing: -1 },
+  step: { width: 50, height: 50, borderRadius: 25, justifyContent: 'center', alignItems: 'center' },
+  examples: {
+    flexDirection: 'row',
+    justifyContent: 'center',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  addLoadText: { fontSize: 13, fontFamily: 'Inter_600SemiBold' },
-  loadExpanded: { gap: 7 },
-  loadModeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
-  loadModeBtn: {
-    minWidth: 54,
     height: 28,
-    paddingHorizontal: 12,
-    borderRadius: 14,
-    borderWidth: 1,
+  },
+  log: {
+    backgroundColor: logColors.yellow,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  loadModeText: { fontSize: 12, fontFamily: 'Inter_600SemiBold' },
-  clearLoad: { marginLeft: 4, padding: 4 },
-  poundsRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
-  poundsInput: {
-    minWidth: 82,
-    height: 36,
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    textAlign: 'center',
-    fontSize: 17,
-    fontFamily: 'Inter_600SemiBold',
-  },
-  loadUnit: { fontSize: 13, fontFamily: 'Inter_500Medium' },
-  bandRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6 },
-  bandBtn: {
-    minHeight: 32,
-    borderRadius: 16,
-    borderWidth: 1,
-    paddingHorizontal: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  bandBtnText: { fontSize: 12, fontFamily: 'Inter_600SemiBold' },
-  noBands: { fontSize: 12, fontFamily: 'Inter_400Regular', textAlign: 'center' },
-  movementArea: { marginTop: 7 },
-  sectionLabel: {
-    fontSize: 11,
-    fontFamily: 'Inter_600SemiBold',
-    letterSpacing: 1.25,
-    marginBottom: 7,
-  },
-  movementGrid: { alignItems: 'stretch', flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  movementTile: {
-    width: '48.8%',
-    flexShrink: 0,
-    minHeight: 52,
-    borderRadius: 14,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  compactMovementTile: { minHeight: 44, paddingVertical: 8 },
-  movementName: {
-    color: '#141414',
-    fontSize: 14,
-    fontFamily: 'Inter_700Bold',
-    textAlign: 'center',
-  },
-  movementNameWithToday: { lineHeight: 16 },
-  movementToday: {
-    color: '#141414',
-    fontSize: 11,
-    lineHeight: 12,
-    fontFamily: 'Inter_600SemiBold',
-    textAlign: 'center',
-  },
-  todayArea: { marginTop: 22 },
-  todayList: { gap: 10 },
-  todayEmpty: { fontSize: 14, fontFamily: 'Inter_400Regular' },
-  logButton: {
-    marginTop: 14,
-    height: 52,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  lastTime: { fontSize: 13, fontFamily: 'Inter_500Medium', marginTop: 2 },
-  logText: { fontSize: 20, fontFamily: 'Inter_700Bold' },
+  scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', padding: 30 },
+  sheet: { padding: 24, gap: 18, borderRadius: 20 },
 });

@@ -7,9 +7,11 @@ Source spec: attached_assets/Pasted--Distributed-Training-Tracker-Build-Prompt-V
 
 **Phased delivery (user-mandated):** The delivered slice includes logging plus the approved Trends and Settings views. Interval reminders are now built (one-off triggers, rebuild only on current-time log/app open/setting change — NOT on backdated edits). Still deferred: heavy-session toggle, benchmarks, targets, and the remaining Progress, Interference, Time-of-day, and Volume reports.
 
-**Data rules (user's, not changeable):** set is the atomic unit (no sessions table; heavy sessions derived from runs of `heavy` sets within 90 min); full datetime on every set; flag timestamp-edited sets (notification logic depends on it); every movement has exactly one of six fixed patterns, each with a fixed color (constants/patterns.ts); compound movements only, variation lives in the movement name — no variation/depth/style field. Load is either pounds or a named resistance band. Movement defaults only prefill new entries; the selected load is copied to each set so history cannot change retroactively.
+**Data rules (user's, not changeable):** set is the atomic unit (no sessions table; heavy sessions derived from runs of `heavy` sets within 90 min); full datetime on every set; flag timestamp-edited sets (notification logic depends on it); every movement has exactly one of six fixed patterns, each with a fixed color (constants/patterns.ts); historical exercise identities and loads are for data retention and export, not new choices.
 
-**Phase 2 Progress amendment (user-mandated):** plot each distinct load as its own series for a movement. Bodyweight, each numeric pounds value, and each named resistance band are separate lines. Never pool them, because adding load would otherwise look like a performance drop.
+**Why:** The user replaced exercise selection with permanent categories. Historical variations must not reappear as setup or filtering options.
+
+**How to apply:** Treat the older exercise-specific reporting and setup instructions as superseded for the category interface.
 
 **Current navigation and reporting rules:** exactly three visible tabs: Log, Trends, Settings. Trends uses local-calendar dates; the selected date anchors all reports. The 7/28-day windows end on the selected date and compare with the immediately preceding equal window. Daily history always lists every set on the selected date, independent of report filtering.
 

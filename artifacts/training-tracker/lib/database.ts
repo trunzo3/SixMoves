@@ -14,13 +14,6 @@ import {
   type ReminderSettings,
 } from '@/lib/reminders';
 
-/** Which celebrations already fired on a given local date (YYYY-MM-DD). */
-export interface CelebrationState {
-  date: string;
-  movementIds: string[];
-  all: boolean;
-}
-
 const DATABASE_NAME = 'distributed-training-tracker.db';
 const MOVEMENTS_KEY = 'dtt.movements.v1';
 const SETS_KEY = 'dtt.sets.v1';
@@ -63,7 +56,6 @@ export interface DatabaseSnapshot {
   lastMovementId: string | null;
   appearance: 'light' | 'dark' | 'system';
   reminders: ReminderSettings;
-  celebrations: CelebrationState | null;
 }
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -72,7 +64,7 @@ let writeTail: Promise<void> = Promise.resolve();
 
 const APPEARANCE_META_KEY = 'theme_preference';
 const REMINDERS_META_KEY = 'reminder_settings';
-const CELEBRATIONS_META_KEY = 'celebrations_today';
+
 
 function database(): Promise<SQLite.SQLiteDatabase> {
   databasePromise ??= SQLite.openDatabaseAsync(DATABASE_NAME);
@@ -331,10 +323,10 @@ async function migrateLegacyStorage(db: SQLite.SQLiteDatabase): Promise<void> {
 }
 
 async function readSnapshot(db: SQLite.SQLiteDatabase): Promise<DatabaseSnapshot> {
-  const [movementRows, setRows, bandRows, lastRow, appearanceRow, remindersRow, celebrationsRow] =
+  const [movementRows, setRows, bandRows, lastRow, appearanceRow, remindersRow] =
     await Promise.all([
     db.getAllAsync<MovementRow>('SELECT * FROM movements ORDER BY created_at, rowid'),
-    db.getAllAsync<SetRow>('SELECT * FROM sets ORDER BY performed_at, id'),
+    db.getAllAsync<SetRow>('SELECT * FROM sets ORDER BY performed_at, rowid'),
     db.getAllAsync<BandRow>('SELECT * FROM bands ORDER BY created_at, id'),
     db.getFirstAsync<{ value: string }>(
       'SELECT value FROM app_metadata WHERE key = ?',
@@ -347,10 +339,6 @@ async function readSnapshot(db: SQLite.SQLiteDatabase): Promise<DatabaseSnapshot
     db.getFirstAsync<{ value: string }>(
       'SELECT value FROM app_metadata WHERE key = ?',
       REMINDERS_META_KEY,
-    ),
-    db.getFirstAsync<{ value: string }>(
-      'SELECT value FROM app_metadata WHERE key = ?',
-      CELEBRATIONS_META_KEY,
     ),
   ]);
 
@@ -370,25 +358,7 @@ async function readSnapshot(db: SQLite.SQLiteDatabase): Promise<DatabaseSnapshot
     lastMovementId: lastRow?.value ?? movementRows[0]?.id ?? null,
     appearance,
     reminders: parseReminderSettings(remindersRow?.value),
-    celebrations: parseCelebrations(celebrationsRow?.value),
   };
-}
-
-function parseCelebrations(raw: string | undefined): CelebrationState | null {
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as Partial<CelebrationState>;
-    if (typeof parsed.date !== 'string') return null;
-    return {
-      date: parsed.date,
-      movementIds: Array.isArray(parsed.movementIds)
-        ? parsed.movementIds.filter((id): id is string => typeof id === 'string')
-        : [],
-      all: parsed.all === true,
-    };
-  } catch {
-    return null;
-  }
 }
 
 function isClockMinutes(value: unknown): value is number {
@@ -431,14 +401,12 @@ export function initializeDatabase(seed: Movement[]): Promise<DatabaseSnapshot> 
     await createSchema(db);
     await migrateLegacyStorage(db);
     await cleanLegacyBackup(db);
-    const count = await db.getFirstAsync<{ count: number }>(
-      'SELECT COUNT(*) AS count FROM movements',
-    );
-    if ((count?.count ?? 0) === 0) {
-      await db.withTransactionAsync(async () => {
-        for (const movement of seed) await insertMovement(db, movement);
-      });
-    }
+    // Add stable category identities, never rename or repoint historical exercises.
+    const ids = new Set((await db.getAllAsync<{id:string}>('SELECT id FROM movements')).map(row => row.id));
+    const missing = seed.filter(m => !ids.has(m.id));
+    if (missing.length) await db.withTransactionAsync(async () => {
+      for (const movement of missing) await insertMovement(db, movement);
+    });
   })();
   return initializationPromise.then(async () => readSnapshot(await database()));
 }
@@ -465,76 +433,18 @@ async function insertMovement(db: SQLite.SQLiteDatabase, movement: Movement): Pr
   );
 }
 
-export function persistMovement(movement: Movement): Promise<void> {
-  return enqueueWrite((db) => insertMovement(db, movement));
-}
-
-export function persistMovementDefault(id: string, load?: Load): Promise<void> {
-  return enqueueWrite(async (db) => {
-    const [kind, value] = serializeLoad(load);
-    const result = await db.runAsync(
-      'UPDATE movements SET default_load_kind = ?, default_load_value = ? WHERE id = ?',
-      kind,
-      value,
-      id,
-    );
-    if (result.changes === 0) throw new Error('Movement not found');
-  });
-}
-
-export function persistMovementHidden(id: string, hidden: boolean): Promise<void> {
-  return enqueueWrite(async (db) => {
-    const result = await db.runAsync(
-      'UPDATE movements SET hidden = ? WHERE id = ?',
-      hidden ? 1 : 0,
-      id,
-    );
-    if (result.changes === 0) throw new Error('Movement not found');
-  });
-}
-
-export function removeMovement(id: string): Promise<boolean> {
-  return enqueueWrite(async (db) => {
-    const result = await db.runAsync(
-      `DELETE FROM movements
-       WHERE id = ? AND NOT EXISTS (SELECT 1 FROM sets WHERE movement_id = ?)`,
-      id,
-      id,
-    );
-    return result.changes > 0;
-  });
-}
-
-export function persistBand(band: ResistanceBand): Promise<void> {
-  return enqueueWrite(async (db) => {
-    await db.runAsync(
-      'INSERT INTO bands (id, name, created_at) VALUES (?, ?, ?)',
-      band.id,
-      band.name,
-      band.createdAt,
-    );
-  });
-}
-
-export function removeBand(id: string, name: string): Promise<boolean> {
-  return enqueueWrite(async (db) => {
-    const result = await db.runAsync(
-      `DELETE FROM bands
-       WHERE id = ? AND NOT EXISTS (
-         SELECT 1 FROM movements
-         WHERE default_load_kind = 'band' AND default_load_value = ? COLLATE NOCASE
-       )`,
-      id,
-      name,
-    );
-    return result.changes > 0;
-  });
-}
-
-export function persistSet(entry: SetEntry): Promise<void> {
+export function persistSet(entry: SetEntry, date: string, events: string[]): Promise<string[]> {
   return enqueueWrite(async (db) => {
     const [kind, value] = serializeLoad(entry.load);
+    const earned: string[] = [];
     await db.withTransactionAsync(async () => {
+      for (const event of events) {
+        const result = await db.runAsync(
+          'INSERT OR IGNORE INTO app_metadata (key, value) VALUES (?, ?)',
+          `category_reward:${date}:${event}`, entry.id,
+        );
+        if (result.changes) earned.push(event);
+      }
       await db.runAsync(
         `INSERT INTO sets
           (id, movement_id, reps, load_kind, load_value, performed_at, logged_at,
@@ -556,6 +466,7 @@ export function persistSet(entry: SetEntry): Promise<void> {
         entry.movementId,
       );
     });
+    return earned;
   });
 }
 
@@ -598,20 +509,6 @@ export function removeSet(id: string): Promise<void> {
   });
 }
 
-export function persistLastMovement(id: string | null): Promise<void> {
-  return enqueueWrite(async (db) => {
-    if (id == null) {
-      await db.runAsync('DELETE FROM app_metadata WHERE key = ?', LAST_MOVEMENT_META_KEY);
-    } else {
-      await db.runAsync(
-        'INSERT OR REPLACE INTO app_metadata (key, value) VALUES (?, ?)',
-        LAST_MOVEMENT_META_KEY,
-        id,
-      );
-    }
-  });
-}
-
 export function persistAppearance(theme: 'light' | 'dark' | 'system'): Promise<void> {
   return enqueueWrite(async (db) => {
     await db.runAsync(
@@ -627,16 +524,6 @@ export function persistReminderSettings(settings: ReminderSettings): Promise<voi
       'INSERT OR REPLACE INTO app_metadata (key, value) VALUES (?, ?)',
       REMINDERS_META_KEY,
       JSON.stringify(settings),
-    );
-  });
-}
-
-export function persistCelebrations(state: CelebrationState): Promise<void> {
-  return enqueueWrite(async (db) => {
-    await db.runAsync(
-      'INSERT OR REPLACE INTO app_metadata (key, value) VALUES (?, ?)',
-      CELEBRATIONS_META_KEY,
-      JSON.stringify(state),
     );
   });
 }

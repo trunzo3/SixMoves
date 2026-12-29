@@ -11,7 +11,7 @@ import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ConsistencyGrid } from '@/components/ConsistencyGrid';
 import { useColors } from '@/hooks/useColors';
-import { PATTERNS } from '@/constants/patterns';
+import { categories, categorySets, daySets } from '@/lib/progress';
 import { useTraining } from '@/lib/store';
 import {
   getWindowStats,
@@ -27,7 +27,9 @@ import { SetRow } from '@/components/SetRow';
 export default function TrendsScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { movements, sets } = useTraining();
+  const { movements: originals, sets: history } = useTraining();
+  const sets = useMemo(() => categorySets(originals, history), [originals, history]);
+  const movements = useMemo(() => categories(''), []);
 
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [showCalendar, setShowCalendar] = useState(false);
@@ -35,26 +37,8 @@ export default function TrendsScreen() {
 
   const movementsMap = useMemo(() => new Map(movements.map(m => [m.id, m])), [movements]);
 
-  const sortedMovements = useMemo(() => {
-    return [...movements].sort((a, b) => {
-      const pA = PATTERNS.indexOf(a.pattern);
-      const pB = PATTERNS.indexOf(b.pattern);
-      if (pA !== pB) return pA - pB;
-      return a.name.localeCompare(b.name);
-    });
-  }, [movements]);
-
-  const filterMovementId = chosenId && movementsMap.has(chosenId)
-    ? chosenId
-    : (sortedMovements.find(m => !m.hidden) ?? sortedMovements[0])?.id;
-
-  // Selected date history
-  const selectedDateMidnight = getLocalMidnight(selectedDate).getTime();
-  const historySets = useMemo(() => {
-    return sets
-      .filter(s => getLocalMidnight(new Date(s.performedAt)).getTime() === selectedDateMidnight)
-      .sort((a, b) => a.performedAt.localeCompare(b.performedAt));
-  }, [sets, selectedDateMidnight]);
+  const filterMovementId = chosenId ?? movements[0].id;
+  const historySets = useMemo(() => daySets(sets, selectedDate), [sets, selectedDate]);
 
   const renderStatCard = (days: number) => {
     if (!filterMovementId) return null;
@@ -147,7 +131,7 @@ export default function TrendsScreen() {
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Platform.OS === 'web' ? 104 : 96 }]}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 18 }]}>
         <View style={styles.historyHeader}>
           <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>
             DAILY HISTORY · {formatYYYYMMDD(selectedDate)}
@@ -175,7 +159,7 @@ export default function TrendsScreen() {
         <Text style={[styles.sectionLabel, styles.reportSection, { color: colors.mutedForeground }]}>
           LAST 14 DAYS
         </Text>
-        <ConsistencyGrid movements={sortedMovements} sets={sets} date={selectedDate} />
+        <ConsistencyGrid movements={movements} sets={sets} date={selectedDate} />
 
         <Text style={[styles.sectionLabel, styles.reportSection, { color: colors.mutedForeground }]}>
           PERIOD COMPARISON
@@ -185,7 +169,7 @@ export default function TrendsScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.filterScroll}
         >
-          {sortedMovements.map(movement => (
+          {movements.map(movement => (
             <Pressable
               key={movement.id}
               onPress={() => setFilterMovementId(movement.id)}

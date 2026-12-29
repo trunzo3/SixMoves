@@ -32,14 +32,11 @@ A single-user iPhone app (Expo) for logging short sets of exercise scattered thr
 - Every set stores a full ISO datetime; `timestampEdited` is flipped whenever `performedAt` is changed after logging — future notification logic depends on this flag.
 - Movements carry exactly one pattern from a fixed list of six; pattern colors are constant everywhere.
 - Appearance preference (system/light/dark) is persisted via SQLite `app_metadata` and applied across the root stack.
-- Trends shows unfiltered day history, a 14-day consistency grid grouped by pattern, then movement filters and 7/28-day average reps per calendar day (zeros included) vs the previous equal windows. All end on the selected date. The grid includes visible movements and hidden ones logged in the window; multi-movement groups show individual completion squares.
-- Load is either pounds or a named resistance band. Movement defaults only prefill the logger; the chosen load is copied onto each set so later default changes never rewrite history.
-- Resistance-band names are managed on the Settings screen and stored separately from historical set load values.
+- Six permanent categories are stored with stable IDs. On upgrade add only missing category rows. Do not rename, hide or reassign old records. Deadlift is the display label for hinge. New saves have no exercise or load. The original movements, bands, loads and timestamps remain available for CSV; edit reps/time by original set ID.
+- Trends shows all sets for the selected local date, a 14-day category participation grid and 7/28-day category averages (including days with no reps). Include hidden history in every calculation.
 - Interval reminders are local one-off date-trigger notifications (never repeating). Settings: on/off, interval, daily window start–stop (start always before stop, default 7:00 AM–6:00 PM), weekends (default off). No auto-off. Each allowed day starts at the start time and repeats every interval until stop; a current-time log (`loggedAt`) inside a window restarts that window's countdown. The queue is rebuilt (cancel all, then schedule across upcoming allowed days, max 40) only on a current-time log, app open/foreground, or a settings change — never on set edits, backdating, or deletes. Reminder settings are a JSON value in SQLite `app_metadata` (`reminder_settings`); older shapes migrate to defaults. Content is fixed: "Time for a set" / "Get up and do a set.", default sound, badge 1, time-sensitive. Badge clears on app open and on logging. The Log pill opens Settings → Reminders.
-- Movements have a `hidden` flag: hidden movements leave only the Log grid; Trends, CSV, Today list, and Settings still show them.
-- Progress design philosophy: reward starting, returning, and improving. A missed day creates an easy chance to come back. A light day creates an easy chance to improve. Neither creates a debt.
-- Log and the Trends grid share `lib/progress.ts` for local calendar days. **First time**: no earlier sets of that movement; finish with 1 rep. **Welcome back**: previous history but no set in the pattern the day before; finish with 1 rep. **Beat last time**: previous history and any movement in that pattern (even hidden) was logged the day before; exceed this movement’s own most recent earlier daily total by at least 1 rep. Each movement finishes independently.
-- Celebrations fire only on a live log: one per movement per day when it becomes done, plus one "Every movement done today" overlay per day when every movement visible on the Log screen (≥2) is done. The flash names the completed mode ("First time!", "Welcome back!", "Beat last time!"). What fired is stored per local date in `app_metadata` (`celebrations_today`). Confetti is pure JS Animated; Reduce Motion skips confetti only.
+- One saved rep earns a category check. Independently, suggest 1 initially, the last total + 1 on consecutive days, or half the last active total rounded up after a gap. Show the comparison using only saved sets for that category.
+- Live saves record daily rewards atomically with each set: first, return, reduced target, improvement beyond the last active total, and all six participation checks. Edits and deletes update totals but never generate or reset rewards. Reduce Motion suppresses confetti.
 - Notification permission is requested only when the user first turns reminders on, never at launch.
 - Phase 2 Progress series must group by movement and distinct load. Bodyweight, each pounds value, and each named band are separate series.
 
@@ -56,15 +53,14 @@ A single-user iPhone app (Expo) for logging short sets of exercise scattered thr
 
 ## Product
 
-Version 1.2.0 (iOS build 9): Select a movement and tap Log set. The button requires positive reps, locks while saving, and stays disabled for one second afterward. The header shows the movement’s most recent earlier local day and rep total (Yesterday, weekday for 2–6 days ago, month/day otherwise), using the shared progress lookup. No prior history means no extra line. Log shows today's sets newest first (tap to edit, new row flashes in its pattern color). Movement names wrap to two lines above progress; each pair of buttons shares a height.
-Phase 1 (built): fast two-tap set logging from a fixed movement grid, prefilled last reps and optional default loads, chronological today view with running rep total, user-defined movements/bands, CSV export.
+Select one of six categories, enter reps, and tap Log set. Each save is one row regardless of timing. The logger occupies a fixed space above Today, which always shows the total set count and all categories newest first. Examples are read-only. Settings contains appearance, reminders, and CSV export.
 Phase 2 (deliberately deferred by user): heavy-session toggle, benchmarks, two targets, reports.
 
 ## User preferences
 
 - Build logging first and stop — user wants to use it for a week before the rest exists.
 - No exercise library, no coaching, no goal system beyond the two specified targets, no accounts/sync.
-- The progress celebrations (flash, haptics, confetti, full-screen message) and the finished-button style are intentional features.
+- The progress celebrations (flash, haptics, confetti, full-screen message) and the participation checks are intentional features.
 
 ## Gotchas
 

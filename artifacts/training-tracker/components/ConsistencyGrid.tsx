@@ -15,17 +15,13 @@ export function ConsistencyGrid({ movements, sets, date }: Props) {
   const progressFor = useMemo(() => createProgressLookup(movements, sets), [movements, sets]);
   const dates = useMemo(() => Array.from({ length: 14 }, (_, i) => addDays(date, i - 13)), [date]);
   const groups = useMemo(() => PATTERNS.map(pattern => {
-    const rows = movements.filter(m => m.pattern === pattern).map(movement => ({
-      movement,
-      days: dates.map(day => progressFor(movement, day)),
-    })).filter(row => !row.movement.hidden || row.days.some(day => day.today > 0));
-    const covered = dates.map((_, i) => rows.some(row => row.days[i].today > 0));
-    return { pattern, rows, covered };
+    const covered = dates.map(day => progressFor(pattern, day).checked);
+    return { pattern, covered };
   }), [movements, dates, progressFor]);
 
   return (
     <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-      {groups.map(({ pattern, rows, covered }, index) => {
+      {groups.map(({ pattern, covered }, index) => {
         const color = PATTERN_COLORS[pattern];
         return (
           <View key={pattern} style={[styles.group, index > 0 && {
@@ -48,21 +44,6 @@ export function ConsistencyGrid({ movements, sets, date }: Props) {
                 {covered.filter(Boolean).length}/14
               </Text>
             </View>
-            {rows.length > 1 && rows.map(({ movement, days }) => (
-              <View key={movement.id} style={styles.row}>
-                <Text numberOfLines={1} style={[styles.label, styles.name, { color: colors.mutedForeground }]}>
-                  {movement.name}
-                </Text>
-                <View style={styles.days}>
-                  {days.map((day, i) => (
-                    <View key={i} style={[styles.mark, day.today > 0
-                      ? { backgroundColor: color, borderColor: color, opacity: day.done ? 1 : 0.27 }
-                      : { borderColor: colors.mutedForeground, opacity: 0.36 }]} />
-                  ))}
-                </View>
-                <View style={styles.count} />
-              </View>
-            ))}
           </View>
         );
       })}
@@ -79,7 +60,6 @@ const styles = StyleSheet.create({
   group: { paddingVertical: 10, gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   label: { width: 98, fontFamily: 'Inter_700Bold', fontSize: 13 },
-  name: { paddingLeft: 8, fontFamily: 'Inter_400Regular', fontSize: 11 },
   days: { flex: 1, flexDirection: 'row', gap: 3, justifyContent: 'space-between' },
   mark: { flex: 1, aspectRatio: 1, borderRadius: 2, borderWidth: 1 },
   circle: { borderRadius: 20 },

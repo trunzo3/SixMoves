@@ -1,9 +1,9 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { PATTERN_COLORS } from '@/constants/patterns';
+import { PATTERN_COLORS, PATTERN_LABELS } from '@/constants/patterns';
 import { useColors } from '@/hooks/useColors';
-import { formatLoad, type Movement, type SetEntry } from '@/lib/types';
+import { type Movement, type SetEntry } from '@/lib/types';
 
 interface SetRowProps {
   set: SetEntry;
@@ -36,7 +36,7 @@ export function SetRow({ set, movement, highlight = false }: SetRowProps) {
         styles.row,
         {
           backgroundColor: colors.card,
-          borderColor: colors.border,
+          borderColor: colors.outline,
           opacity: pressed ? 0.8 : 1,
         },
       ]}
@@ -50,11 +50,10 @@ export function SetRow({ set, movement, highlight = false }: SetRowProps) {
       <View style={[styles.patternBar, { backgroundColor: patternColor }]} />
       <View style={styles.body}>
         <Text style={[styles.name, { color: colors.foreground }]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.85} ellipsizeMode="clip">
-          {movement?.name ?? 'Unknown movement'}
+          {movement ? PATTERN_LABELS[movement.pattern] : 'Unknown movement'}
         </Text>
         <Text style={[styles.meta, { color: colors.mutedForeground }]}>
           {time}
-          {set.load ? ` · ${formatLoad(set.load)}` : ''}
           {set.timestampEdited ? ' · edited' : ''}
         </Text>
       </View>
@@ -69,14 +68,14 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 14,
+    borderRadius: 10,
     borderWidth: 1,
     overflow: 'hidden',
   },
-  patternBar: { width: 5, alignSelf: 'stretch' },
-  body: { flex: 1, paddingVertical: 12, paddingHorizontal: 14 },
-  name: { fontSize: 16, fontFamily: 'Inter_600SemiBold' },
-  meta: { fontSize: 13, fontFamily: 'Inter_400Regular', marginTop: 2 },
+  patternBar: { width: 8, alignSelf: 'stretch' },
+  body: { flex: 1, paddingVertical: 5, paddingHorizontal: 14 },
+  name: { fontSize: 20, fontFamily: 'Inter_700Bold' },
+  meta: { fontSize: 15, fontFamily: 'Inter_600SemiBold', marginTop: 2 },
   right: { alignItems: 'flex-end', paddingRight: 14 },
-  reps: { fontSize: 22, fontFamily: 'Inter_700Bold' },
+  reps: { fontSize: 30, fontFamily: 'Inter_700Bold' },
 });
