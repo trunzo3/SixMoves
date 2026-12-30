@@ -269,3 +269,70 @@ test('10: reminder states and countdown remain intact', () => {
   assert.equal(api.getReminderStatus(on, new Date(2026, 11, 31, 20)).state, 'paused');
   assert.equal(+api.computeReminderTimes(on, iso, thu)[0], +thu + 1800000);
 });
+
+test('11: movement button states follow saves, edits, deletes, reopening and midnight', async () => {
+  const f = fixture();
+  await f.open();
+  const state = (p, date = thu) => f.api.tileState(f.progress(p, date));
+  const all = (date) => f.api.PATTERNS.map((p) => state(p, date));
+  assert.deepEqual(all(), Array(6).fill('zero'));
+
+  // First-ever participation is matched immediately; other movements are unaffected.
+  await f.save('vertical push', 1);
+  assert.equal(state('vertical push'), 'matched');
+  assert.equal(all().filter((s) => s === 'zero').length, 5);
+
+  // Previous active day: yesterday (squat) and after a gap (hinge).
+  for (const [p, gap] of [['squat', 1], ['hinge', 3]]) {
+    await f.save(p, 10, f.api.addDays(thu, -gap));
+    assert.equal(state(p), 'zero');
+    await f.save(p, 5); // reaching a reduced return target is still below the previous total
+    assert.equal(state(p), 'participated');
+    await f.save(p, 4);
+    assert.equal(state(p), 'participated');
+    await f.save(p, 1);
+    assert.equal(state(p), 'matched'); // exactly equal
+    await f.save(p, 1);
+    assert.equal(state(p), 'matched'); // exceeded
+  }
+
+  const mine = () => f.rows().filter((r) => r.movementId === f.api.categoryId('squat'));
+  const edit = async (row, reps) => {
+    await f.api.persistSetPatch(row.id, { reps });
+    await f.open();
+  };
+  const five = mine().find((r) => r.reps === 5);
+  await edit(five, 1);
+  assert.equal(state('squat'), 'participated');
+  await edit(five, 5);
+  assert.equal(state('squat'), 'matched');
+  for (const row of mine()) {
+    await f.api.removeSet(row.id);
+    await f.open();
+    const total = mine().reduce((n, r) => n + r.reps, 0);
+    assert.equal(state('squat'), total === 0 ? 'zero' : total < 10 ? 'participated' : 'matched');
+  }
+  assert.equal(state('squat'), 'zero');
+
+  // Editing or deleting the previous day's set changes today's comparison.
+  await f.save('squat', 3);
+  assert.equal(state('squat'), 'participated');
+  const yesterday = f.api.addDays(thu, -1);
+  const old = f.api
+    .daySets((await f.open()).sets, yesterday)
+    .find((r) => r.movementId === f.api.categoryId('squat'));
+  await edit(old, 3);
+  assert.equal(state('squat'), 'matched');
+  await edit(old, 4);
+  assert.equal(state('squat'), 'participated');
+  await f.api.removeSet(old.id);
+  await f.open();
+  assert.equal(state('squat'), 'matched'); // now first-ever
+
+  // Midnight.
+  assert.equal(state('hinge', new Date(2026, 11, 31, 23, 59, 59)), 'matched');
+  const after = new Date(2027, 0, 1, 0, 0, 0);
+  assert.deepEqual(all(after), Array(6).fill('zero'));
+  await f.save('hinge', 1, after);
+  assert.equal(state('hinge', after), 'participated');
+});

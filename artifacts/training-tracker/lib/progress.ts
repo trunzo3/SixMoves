@@ -99,6 +99,12 @@ export function guidance(p: Progress) {
   return `${p.lastReps + 1 - p.today} more to beat ${previous}`;
 }
 
+// Movement button appearance. A first-ever day has lastReps 0, so any rep counts as matched.
+export function tileState(p: Progress) {
+  if (!p.checked) return 'zero';
+  return p.today >= p.lastReps ? 'matched' : 'participated';
+}
+
 export type Reward = 'first' | 'return' | 'target' | 'improved' | 'all';
 // Only a live save can cross these thresholds. Edits change totals, never the event ledger.
 export function liveRewards(lookup: Lookup, pattern: Pattern, date: Date, reps: number) {

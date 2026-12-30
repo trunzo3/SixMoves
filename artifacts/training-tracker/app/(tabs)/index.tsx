@@ -32,6 +32,7 @@ import {
   daySets,
   guidance,
   setCountLabel,
+  tileState,
   type Reward,
 } from '@/lib/progress';
 import { formatClockMinutes, getReminderStatus } from '@/lib/reminders';
@@ -215,7 +216,9 @@ export default function LogScreen() {
           {[0, 2, 4].map((start) => (
             <View key={start} style={s.row}>
               {PATTERNS.slice(start, start + 2).map((pattern) => {
-                const checked = lookup(pattern, now).checked;
+                const state = tileState(lookup(pattern, now));
+                const checked = state !== 'zero';
+                const matched = state === 'matched';
                 const active = pattern === selected;
                 const color = PATTERN_COLORS[pattern];
                 const label = PATTERN_LABELS[pattern];
@@ -235,11 +238,13 @@ export default function LogScreen() {
                       {
                         height: small ? 46 : 55,
                         gap: narrow ? 5 : 8,
-                        paddingHorizontal: narrow ? 6 : 9,
-                        backgroundColor: active
+                        // One point less when selected, so the thicker border doesn't resize it.
+                        paddingHorizontal: (narrow ? 6 : 9) - (active ? 1 : 0),
+                        backgroundColor: matched
                           ? color + (colors.isDark ? '3b' : '24')
                           : colors.card,
                         borderColor: active ? colors.foreground : colors.outline,
+                        borderStyle: checked || active ? 'solid' : 'dotted',
                         borderWidth: active ? 2 : 1,
                         opacity: pressed ? 0.7 : 1,
                       },
@@ -252,15 +257,15 @@ export default function LogScreen() {
                           width: narrow ? 19 : 23,
                           height: narrow ? 19 : 23,
                           borderColor: color,
-                          backgroundColor: checked ? color : 'transparent',
+                          backgroundColor: matched ? color : 'transparent',
                         },
                       ]}
                     >
                       {checked && (
                         <Ionicons
                           name="checkmark-sharp"
-                          size={narrow ? 16 : 19}
-                          color={logColors.check}
+                          size={matched ? (narrow ? 16 : 19) : narrow ? 12 : 15}
+                          color={matched ? logColors.check : color}
                         />
                       )}
                     </View>
