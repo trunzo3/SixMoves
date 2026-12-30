@@ -33,6 +33,7 @@ import {
   guidance,
   setCountLabel,
   tileState,
+  todayLabel,
   type Reward,
 } from '@/lib/progress';
 import { formatClockMinutes, getReminderStatus } from '@/lib/reminders';
@@ -290,7 +291,7 @@ export default function LogScreen() {
                   accessibilityHint={guidance(progress)}
                   style={[s.bold, fg, s.summary, { fontSize: summarySize }]}
                 >
-                  {progress.today} of {progress.target} reps today
+                  {todayLabel(progress)}
                 </Text>
                 {progress.lastDay && (
                   <Text {...fit} style={[s.previous, muted, { fontSize: summarySize - 1 }]}>

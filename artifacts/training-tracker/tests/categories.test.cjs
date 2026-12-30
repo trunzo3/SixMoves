@@ -336,3 +336,30 @@ test('11: movement button states follow saves, edits, deletes, reopening and mid
   await f.save('hinge', 1, after);
   assert.equal(state('hinge', after), 'participated');
 });
+
+test('12: today label hides the target on first-ever days and once reached', async () => {
+  const f = fixture();
+  await f.open();
+  const label = (p) => f.api.todayLabel(f.progress(p));
+  assert.equal(label('squat'), '0 reps today');
+  await f.save('squat', 1);
+  assert.equal(label('squat'), '1 rep today');
+  await f.save('squat', 4);
+  assert.equal(label('squat'), '5 reps today');
+
+  // Yesterday: target is the previous total + 1.
+  await f.save('hinge', 1, f.api.addDays(thu, -1));
+  assert.equal(label('hinge'), '0 of 2 reps today');
+  await f.save('hinge', 1);
+  assert.equal(label('hinge'), '1 of 2 reps today');
+  await f.save('hinge', 1);
+  assert.equal(label('hinge'), '2 reps today');
+  await f.save('hinge', 1);
+  assert.equal(label('hinge'), '3 reps today');
+
+  // After a gap: reduced target, including a target of one.
+  await f.save('vertical push', 1, f.api.addDays(thu, -3));
+  assert.equal(label('vertical push'), '0 of 1 rep today');
+  await f.save('vertical push', 1);
+  assert.equal(label('vertical push'), '1 rep today');
+});

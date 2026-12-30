@@ -105,6 +105,13 @@ export function tileState(p: Progress) {
   return p.today >= p.lastReps ? 'matched' : 'participated';
 }
 
+// The target is shown only while there is an earlier day to compare with and it is unmet.
+export function todayLabel(p: Progress) {
+  const showTarget = p.mode !== 'first' && p.today < p.target;
+  const count = showTarget ? p.target : p.today;
+  return `${p.today}${showTarget ? ` of ${p.target}` : ''} ${count === 1 ? 'rep' : 'reps'} today`;
+}
+
 export type Reward = 'first' | 'return' | 'target' | 'improved' | 'all';
 // Only a live save can cross these thresholds. Edits change totals, never the event ledger.
 export function liveRewards(lookup: Lookup, pattern: Pattern, date: Date, reps: number) {
