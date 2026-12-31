@@ -43,7 +43,7 @@ interface TrainingState {
   bands: ResistanceBand[];
   lastMovementId: string | null;
   appearance: 'light' | 'dark' | 'system';
-  logSet: (pattern: Pattern, reps: number) => Promise<{ entry: SetEntry; rewards: Reward[] }>;
+  logSet: (pattern: Pattern, reps: number, note?: string) => Promise<{ entry: SetEntry; rewards: Reward[] }>;
   updateSet: (id: string, patch: SetPatch) => Promise<void>;
   deleteSet: (id: string) => Promise<void>;
   setAppearance: (theme: 'light' | 'dark' | 'system') => Promise<void>;
@@ -206,7 +206,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logSet = useCallback(
-    async (pattern: Pattern, reps: number) => {
+    async (pattern: Pattern, reps: number, note?: string) => {
       if (!Number.isSafeInteger(reps) || reps < 1) throw new Error('Enter a positive rep count.');
       const date = new Date();
       const now = date.toISOString();
@@ -220,6 +220,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
         loggedAt: now,
         heavy: false,
         timestampEdited: false,
+        ...(note?.trim() ? { note: note.trim() } : {}),
       };
       const saved = await persistSet(entry, localDateKey(date), keys);
       commitSets([...setsRef.current, entry]);

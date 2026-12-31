@@ -41,6 +41,7 @@ interface SetRow {
   logged_at: string;
   heavy: number;
   timestamp_edited: number;
+  note: string | null;
 }
 
 interface BandRow {
@@ -110,6 +111,7 @@ function setFromRow(row: SetRow): SetEntry {
     heavy: row.heavy !== 0,
     timestampEdited: row.timestamp_edited !== 0,
     ...(load ? { load } : {}),
+    ...(row.note ? { note: row.note } : {}),
   };
 }
 
@@ -123,6 +125,7 @@ const SET_FIELDS = `
       logged_at TEXT NOT NULL,
       heavy INTEGER NOT NULL DEFAULT 0,
       timestamp_edited INTEGER NOT NULL DEFAULT 0,
+      note TEXT,
       CHECK (load_kind IS NULL OR load_kind IN ('pounds', 'band')),
       CHECK ((load_kind IS NULL) = (load_value IS NULL))`;
 const SET_INDEXES = `
@@ -173,6 +176,11 @@ async function createSchema(db: SQLite.SQLiteDatabase): Promise<void> {
         ${SET_INDEXES}
       `);
     });
+  }
+  // Per-set notes: existing installs gain an empty (NULL) column; no row is rewritten.
+  const setColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(sets)');
+  if (!setColumns.some((column) => column.name === 'note')) {
+    await db.execAsync('ALTER TABLE sets ADD COLUMN note TEXT');
   }
   // Added in 1.1 build 4. Existing installs gain the column with every movement visible.
   const movementColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(movements)');
@@ -288,8 +296,8 @@ async function migrateLegacyStorage(db: SQLite.SQLiteDatabase): Promise<void> {
       await db.runAsync(
         `INSERT OR IGNORE INTO sets
           (id, movement_id, reps, load_kind, load_value, performed_at, logged_at,
-           heavy, timestamp_edited)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           heavy, timestamp_edited, note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         value.id,
         value.movementId,
         value.reps,
@@ -299,6 +307,7 @@ async function migrateLegacyStorage(db: SQLite.SQLiteDatabase): Promise<void> {
         value.loggedAt,
         value.heavy === true ? 1 : 0,
         value.timestampEdited === true ? 1 : 0,
+        typeof value.note === 'string' && value.note ? value.note : null,
       );
     }
 
@@ -448,8 +457,8 @@ export function persistSet(entry: SetEntry, date: string, events: string[]): Pro
       await db.runAsync(
         `INSERT INTO sets
           (id, movement_id, reps, load_kind, load_value, performed_at, logged_at,
-           heavy, timestamp_edited)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           heavy, timestamp_edited, note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         entry.id,
         entry.movementId,
         entry.reps,
@@ -459,6 +468,7 @@ export function persistSet(entry: SetEntry, date: string, events: string[]): Pro
         entry.loggedAt,
         entry.heavy ? 1 : 0,
         entry.timestampEdited ? 1 : 0,
+        entry.note ?? null,
       );
       await db.runAsync(
         'INSERT OR REPLACE INTO app_metadata (key, value) VALUES (?, ?)',
@@ -475,7 +485,7 @@ async function updateSetRow(db: SQLite.SQLiteDatabase, entry: SetEntry): Promise
   const result = await db.runAsync(
     `UPDATE sets SET movement_id = ?, reps = ?, load_kind = ?,
      load_value = ?, performed_at = ?, logged_at = ?, heavy = ?,
-     timestamp_edited = ? WHERE id = ?`,
+     timestamp_edited = ?, note = ? WHERE id = ?`,
     entry.movementId,
     entry.reps,
     kind,
@@ -484,6 +494,7 @@ async function updateSetRow(db: SQLite.SQLiteDatabase, entry: SetEntry): Promise
     entry.loggedAt,
     entry.heavy ? 1 : 0,
     entry.timestampEdited ? 1 : 0,
+    entry.note ?? null,
     entry.id,
   );
   if (result.changes === 0) throw new Error('Set not found');
@@ -498,6 +509,7 @@ export function persistSetPatch(id: string, patch: SetPatch): Promise<SetEntry> 
     if (patch.performedAt !== undefined && patch.performedAt !== current.performedAt) {
       next.timestampEdited = true;
     }
+    if (!next.note) delete next.note;
     await updateSetRow(db, next);
     return next;
   });

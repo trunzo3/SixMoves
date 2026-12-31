@@ -1,0 +1,100 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "Vf3cGlDgAI9eAQ7ja8gb_"
+uri = "file://attached_assets/presented_images/yd896a.jpg"
+type = "image"
+title = "State 1: before the first set"
+description = "Browser preview with test data"
+logical_id = "6a5952ba-d023-4c18-ba5a-be99dd0a8b19"
+content_hash = "sha256:e75ef74403e06545d5281259fc76339ec118a346fee0b14061515ac333bd329c"
+size = 33515
+mtime_ms = 1798758429419
+storage_uri = "gcs://replit-rams-assets-reed/rams/assets/repl:f9713211-b4c8-4dd2-8971-8283d200d5db/6a5952ba-d023-4c18-ba5a-be99dd0a8b19/a21c06dd-dc94-4b22-b41a-baa686f05f4a"
+storage_version_token = "1798758429976868"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "jQ8tC8GXZf0rHcH5Zw0Ap"
+uri = "file://attached_assets/presented_images/y9ei8z.jpg"
+type = "image"
+title = "State 2: Squat sheet"
+description = "Browser preview with test data"
+logical_id = "a0725150-a725-447c-b137-ffa991a08456"
+content_hash = "sha256:ad4c4d16349bac5be1e85f7a5cccf1ddf6639fd47c4e94eaa389d612e058c315"
+size = 44520
+mtime_ms = 1798758430303
+storage_uri = "gcs://replit-rams-assets-reed/rams/assets/repl:f9713211-b4c8-4dd2-8971-8283d200d5db/a0725150-a725-447c-b137-ffa991a08456/e92ed6b9-3222-4db5-9e06-55b8f67c1389"
+storage_version_token = "1798758430504702"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "9bPs0v9pjntrGiHxuATb3"
+uri = "file://attached_assets/presented_images/dgg1u5.jpg"
+type = "image"
+title = "State 3: 8 reps saved"
+description = "Browser preview with test data"
+logical_id = "f7dd3cc4-c942-44bc-99db-6c67d2b5aea1"
+content_hash = "sha256:53e57c4933934440c3ea5c705cd5b3464c6fa70ba6f1f9641f5370cdfac60a34"
+size = 32259
+mtime_ms = 1798758430835
+storage_uri = "gcs://replit-rams-assets-reed/rams/assets/repl:f9713211-b4c8-4dd2-8971-8283d200d5db/f7dd3cc4-c942-44bc-99db-6c67d2b5aea1/f61b3a5e-171f-489b-94f5-3173903b82eb"
+storage_version_token = "1798758431023066"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "ZPyB5mCQMeT3XPiE214iE"
+uri = "file://attached_assets/presented_images/q6gjdk.jpg"
+type = "image"
+title = "State 4: three sets, two movements"
+description = "Browser preview with test data"
+logical_id = "b217495e-a3f5-481a-9561-adae6daca9db"
+content_hash = "sha256:ddbc7d104a409fca566e066a3abc99a94cc573e4392e2d75321387d6be578a3f"
+size = 38773
+mtime_ms = 1798758431315
+storage_uri = "gcs://replit-rams-assets-reed/rams/assets/repl:f9713211-b4c8-4dd2-8971-8283d200d5db/b217495e-a3f5-481a-9561-adae6daca9db/5ec06ba5-bf29-4ab4-89ea-a6a79cf2283d"
+storage_version_token = "1798758431518408"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "wRepsmrFPuTn3yxDxOCPe"
+uri = "file://attached_assets/presented_images/wc9dlr.jpg"
+type = "image"
+title = "State 5: all six logged"
+description = "Browser preview with test data"
+logical_id = "8fb5b296-32a4-4d8c-8bd7-4329d8c660ae"
+content_hash = "sha256:09f406d54f5883249eb765062ed790bd422d902ec99ef822b830ca4f8d1477eb"
+size = 50310
+mtime_ms = 1798758431831
+storage_uri = "gcs://replit-rams-assets-reed/rams/assets/repl:f9713211-b4c8-4dd2-8971-8283d200d5db/8fb5b296-32a4-4d8c-8bd7-4329d8c660ae/972959ac-e7c8-4675-bd19-2eb431f4fb62"
+storage_version_token = "1798758432039838"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "DLjSwh-nr76_Pz76yjdzF"
+uri = "file://attached_assets/presented_images/cfzd0m.jpg"
+type = "image"
+title = "Small screen with keyboard space simulated (dark)"
+description = "Browser preview with test data"
+logical_id = "1c769c8c-9c7d-4a8f-b5d3-0238516bd6b4"
+content_hash = "sha256:643e9f71d33adf9c358acaf8a32859d46b1fb2d2fe31b37e620f55fd06047a47"
+size = 16606
+mtime_ms = 1798758432367
+storage_uri = "gcs://replit-rams-assets-reed/rams/assets/repl:f9713211-b4c8-4dd2-8971-8283d200d5db/1c769c8c-9c7d-4a8f-b5d3-0238516bd6b4/c53b0a9e-0493-43b4-be7c-631e12505551"
+storage_version_token = "1798758432575578"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "vMnPAKTUOlAjRcGO_1HyV"
+uri = "file://attached_assets/presented_images/e5bqsc.jpg"
+type = "image"
+title = "Dark mode: sheet"
+description = "Browser preview with test data"
+logical_id = "baaab1ac-c81e-4ac9-939c-f5bbb20a56ca"
+content_hash = "sha256:91201583dfadc4779c71fd3c2e84e72e9db35d083060d192dfd6dc4410b55d93"
+size = 40299
+mtime_ms = 1798758432895
+storage_uri = "gcs://replit-rams-assets-reed/rams/assets/repl:f9713211-b4c8-4dd2-8971-8283d200d5db/baaab1ac-c81e-4ac9-939c-f5bbb20a56ca/f2d33e7a-76fd-45b1-9d6b-f97421775ba7"
+storage_version_token = "1798758433102282"
+content_type = "image/jpeg"

@@ -29,10 +29,52 @@ export const PATTERN_LABELS: Record<Pattern, string> = {
 };
 
 export const EXAMPLES: Record<Pattern, string[]> = {
-  squat: ['Cossack squat', 'Deep squat', 'Split squat'],
-  hinge: ['Romanian deadlift', 'Single-leg deadlift', 'Hip hinge'],
-  'horizontal push': ['Push-up', 'Incline push-up', 'Chest press'],
-  'vertical push': ['Pike push-up', 'Overhead press', 'Handstand push-up'],
-  'horizontal pull': ['Inverted row', 'Seated row', 'Bent-over row'],
-  'vertical pull': ['Pull-up', 'Chin-up', 'Lat pulldown'],
+  squat: [
+    'Cossack squat',
+    'Deep squat',
+    'Chair squat',
+    'Goblet squat',
+    'Split squat',
+    'Jump squat',
+  ],
+  hinge: [
+    'Romanian deadlift',
+    'Single-leg deadlift',
+    'Hip hinge',
+    'Sumo deadlift',
+    'Kettlebell deadlift',
+    'Trap bar deadlift',
+  ],
+  'horizontal push': [
+    'Push-up',
+    'Incline push-up',
+    'Chest press',
+    'Wall push-up',
+    'Knee push-up',
+    'Floor press',
+  ],
+  'vertical push': [
+    'Pike push-up',
+    'Overhead press',
+    'Handstand push-up',
+    'Arnold press',
+    'Push press',
+    'Seated press',
+  ],
+  'horizontal pull': [
+    'Inverted row',
+    'Seated row',
+    'Bent-over row',
+    'Band row',
+    'Ring row',
+    'One-arm row',
+  ],
+  'vertical pull': [
+    'Pull-up',
+    'Chin-up',
+    'Lat pulldown',
+    'Assisted pull-up',
+    'Band pulldown',
+    'Neutral-grip pull-up',
+  ],
 };

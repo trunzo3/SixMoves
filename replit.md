@@ -6,6 +6,7 @@ A single-user iPhone app (Expo) for logging short sets of exercise scattered thr
 
 - Workflow `artifacts/training-tracker: expo` — Expo dev server (restart via workflows, never `npx expo` directly)
 - `pnpm --filter sixmoves run typecheck`
+- `node --test tests/categories.test.cjs` from the app folder (runs the app SQL against real SQLite)
 
 ## Stack
 
@@ -53,7 +54,7 @@ A single-user iPhone app (Expo) for logging short sets of exercise scattered thr
 
 ## Product
 
-Select one of six categories, enter reps, and tap Log set. Each save is one row regardless of timing. The logger occupies a fixed space above Today, which always shows the total set count and all categories newest first. Examples are read-only. Settings contains appearance, reminders, and CSV export.
+Tapping one of six movement tiles opens a bottom sheet (`components/LogSheet.tsx`): reps, an optional per-set note, six example chips that fill the note, and Log. Closing the sheet discards the draft; a note never carries to the next set and never affects progress math. Each save is one row. Today lists all categories newest first with notes, notes are editable on the edit screen, and CSV export ends with a `note` column. Approved design: `attached_assets/SixMoves_Replit_V20261231A_*.pdf`.
 Phase 2 (deliberately deferred by user): heavy-session toggle, benchmarks, two targets, reports.
 
 ## User preferences

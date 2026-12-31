@@ -39,6 +39,7 @@ export default function EditSetScreen() {
     set ? new Date(set.performedAt) : new Date(),
   );
   const [timeChanged, setTimeChanged] = useState(false);
+  const [note, setNote] = useState(set?.note ?? '');
   const [saving, setSaving] = useState(false);
 
   if (!ready) {
@@ -70,6 +71,7 @@ export default function EditSetScreen() {
     try {
       await updateSet(set.id, {
         reps: parsedReps,
+        note: note.trim() || undefined,
         ...(timeChanged ? { performedAt: performedAt.toISOString() } : {}),
       });
       router.back();
@@ -132,6 +134,20 @@ export default function EditSetScreen() {
           },
         ]}
         maxLength={4}
+      />
+
+      <Text style={[styles.fieldLabel, styles.sectionLabel, { color: colors.mutedForeground }]}>
+        NOTE (OPTIONAL)
+      </Text>
+      <TextInput
+        accessibilityLabel="Note, optional"
+        value={note}
+        onChangeText={setNote}
+        returnKeyType="done"
+        style={[
+          styles.noteInput,
+          { color: colors.foreground, backgroundColor: colors.card, borderColor: colors.border },
+        ]}
       />
 
       <Text style={[styles.fieldLabel, styles.sectionLabel, { color: colors.mutedForeground }]}>
@@ -216,6 +232,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 11,
     textAlign: 'center',
+  },
+  noteInput: {
+    fontSize: 16,
+    fontFamily: 'Inter_500Medium',
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
   },
   sectionLabel: { marginTop: 20 },
   timeCard: { borderRadius: 14, borderWidth: 1, padding: 14, gap: 10 },

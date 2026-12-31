@@ -283,7 +283,10 @@ test('11: movement button states follow saves, edits, deletes, reopening and mid
   assert.equal(all().filter((s) => s === 'zero').length, 5);
 
   // Previous active day: yesterday (squat) and after a gap (hinge).
-  for (const [p, gap] of [['squat', 1], ['hinge', 3]]) {
+  for (const [p, gap] of [
+    ['squat', 1],
+    ['hinge', 3],
+  ]) {
     await f.save(p, 10, f.api.addDays(thu, -gap));
     assert.equal(state(p), 'zero');
     await f.save(p, 5); // reaching a reduced return target is still below the previous total
@@ -362,4 +365,74 @@ test('12: today label hides the target on first-ever days and once reached', asy
   assert.equal(label('vertical push'), '0 of 1 rep today');
   await f.save('vertical push', 1);
   assert.equal(label('vertical push'), '1 rep today');
+});
+test('13: upgrading adds notes without touching records; notes persist, edit, clear and export', async () => {
+  const f = fixture();
+  const originals = [
+    { id: 'old', name: 'Deep, "slow" squat', pattern: 'squat', createdAt: iso, hidden: false },
+  ];
+  const prev = runtime(
+    f.sql,
+    process.env.SIXMOVES_PREVIOUS_DB
+      ? fs.readFileSync(process.env.SIXMOVES_PREVIOUS_DB, 'utf8')
+      : null,
+  );
+  await prev.initializeDatabase(originals);
+  if (!process.env.SIXMOVES_PREVIOUS_DB) f.sql.exec('ALTER TABLE sets DROP COLUMN note');
+  const columns = () =>
+    f.sql
+      .prepare('PRAGMA table_info(sets)')
+      .all()
+      .map((c) => c.name);
+  assert.ok(!columns().includes('note'));
+  f.sql
+    .prepare('INSERT INTO sets VALUES (?,?,?,?,?,?,?,?,?)')
+    .run('x', 'old', 8, 'band', 'Blue', iso, iso, 1, 1);
+  const before = f.sql.prepare('SELECT * FROM sets').all();
+  let data = await f.open();
+  assert.ok(columns().includes('note'));
+  assert.deepEqual(
+    f.sql
+      .prepare('SELECT * FROM sets')
+      .all()
+      .map((r) => ({ ...r })),
+    before.map((r) => ({ ...r, note: null })),
+  );
+  assert.equal(data.movements.find((m) => m.id === 'old').name, 'Deep, "slow" squat');
+  const csv = () => f.api.buildCsv(data.sets, data.movements);
+  assert.ok(csv().split('\n')[0].endsWith(',timestamp_edited,note'));
+  assert.ok(csv().endsWith(',true,true,'));
+
+  const note = 'Cossack squat, "weighted"';
+  const total = () => f.progress('squat').today;
+  const reps = total();
+  await f.api.persistSetPatch('x', { note });
+  data = await f.open();
+  assert.equal(data.sets[0].note, note);
+  assert.equal(total(), reps);
+  assert.ok(csv().endsWith(',true,true,"Cossack squat, ""weighted"""'));
+  await f.api.persistSetPatch('x', { reps: 9 });
+  assert.equal((await f.open()).sets[0].note, note);
+  await f.api.persistSetPatch('x', { note: undefined });
+  data = await f.open();
+  assert.ok(!('note' in data.sets[0]));
+  assert.equal(f.sql.prepare('SELECT note FROM sets').get().note, null);
+
+  const entry = {
+    id: 'n',
+    movementId: 'category:squat',
+    reps: 1,
+    performedAt: iso,
+    loggedAt: iso,
+    heavy: false,
+    timestampEdited: false,
+  };
+  await f.api.persistSet({ ...entry, note: 'line one\r\nline, two' }, '2026-12-31', []);
+  await f.api.persistSet({ ...entry, id: 'n2' }, '2026-12-31', []);
+  data = await f.open();
+  assert.equal(data.sets.find((s) => s.id === 'n').note, 'line one\r\nline, two');
+  assert.ok(!('note' in data.sets.find((s) => s.id === 'n2')));
+  assert.ok(csv().includes('"line one\r\nline, two"'));
+  assert.equal(f.api.EXAMPLES.squat.length, 6);
+  for (const p of f.api.PATTERNS) assert.equal(f.api.EXAMPLES[p].length, 6);
 });

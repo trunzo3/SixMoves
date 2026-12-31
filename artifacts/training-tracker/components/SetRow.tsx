@@ -49,9 +49,20 @@ export function SetRow({ set, movement, highlight = false }: SetRowProps) {
       />
       <View style={[styles.patternBar, { backgroundColor: patternColor }]} />
       <View style={styles.body}>
-        <Text style={[styles.name, { color: colors.foreground }]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.85} ellipsizeMode="clip">
+        <Text
+          style={[styles.name, { color: colors.foreground }]}
+          numberOfLines={2}
+          adjustsFontSizeToFit
+          minimumFontScale={0.85}
+          ellipsizeMode="clip"
+        >
           {movement ? PATTERN_LABELS[movement.pattern] : 'Unknown movement'}
         </Text>
+        {set.note ? (
+          <Text style={[styles.note, { color: colors.mutedForeground }]} numberOfLines={2}>
+            {set.note}
+          </Text>
+        ) : null}
         <Text style={[styles.meta, { color: colors.mutedForeground }]}>
           {time}
           {set.timestampEdited ? ' · edited' : ''}
@@ -72,10 +83,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     overflow: 'hidden',
   },
-  patternBar: { width: 8, alignSelf: 'stretch' },
-  body: { flex: 1, paddingVertical: 5, paddingHorizontal: 14 },
-  name: { fontSize: 20, fontFamily: 'Inter_700Bold' },
-  meta: { fontSize: 15, fontFamily: 'Inter_600SemiBold', marginTop: 2 },
-  right: { alignItems: 'flex-end', paddingRight: 14 },
-  reps: { fontSize: 30, fontFamily: 'Inter_700Bold' },
+  patternBar: { width: 6, alignSelf: 'stretch', marginLeft: 7, marginVertical: 6, borderRadius: 3 },
+  body: { flex: 1, paddingVertical: 5, paddingHorizontal: 10 },
+  name: { fontSize: 19, lineHeight: 23, fontFamily: 'Inter_700Bold' },
+  note: { fontSize: 14, lineHeight: 18, fontFamily: 'Inter_500Medium' },
+  meta: { fontSize: 14, lineHeight: 18, fontFamily: 'Inter_500Medium' },
+  right: { alignSelf: 'flex-start', paddingTop: 5, paddingRight: 14 },
+  reps: { fontSize: 23, fontFamily: 'Inter_700Bold' },
 });

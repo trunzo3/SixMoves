@@ -3,7 +3,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import type { Movement, SetEntry } from '@/lib/types';
 
 function csvEscape(value: string): string {
-  if (/[",\n]/.test(value)) return '"' + value.replace(/"/g, '""') + '"';
+  if (/[",\r\n]/.test(value)) return '"' + value.replace(/"/g, '""') + '"';
   return value;
 }
 
@@ -23,6 +23,7 @@ export function buildCsv(sets: SetEntry[], movements: Movement[]): string {
     'logged_at',
     'heavy',
     'timestamp_edited',
+    'note',
   ];
   const rows = [...sets]
     .sort((a, b) => a.performedAt.localeCompare(b.performedAt))
@@ -43,6 +44,7 @@ export function buildCsv(sets: SetEntry[], movements: Movement[]): string {
         s.loggedAt,
         String(s.heavy),
         String(s.timestampEdited),
+        csvEscape(s.note ?? ''),
       ].join(',');
     });
   return [header.join(','), ...rows].join('\n');
