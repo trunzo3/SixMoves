@@ -270,14 +270,13 @@ export default function LogScreen() {
             </View>
           ))}
         </View>
-        {!today.length && (
-          <View style={[s.prompt, border]}>
-            <Feather name="arrow-up" size={22} color={colors.foreground} />
-            <Text style={[s.bold, fg, { fontSize: size - 1, textAlign: 'center' }]}>
-              Tap a movement to log a set
-            </Text>
-          </View>
-        )}
+        {/* Always laid out: the sheet covers it while a movement is selected, so nothing shifts. */}
+        <View style={[s.prompt, border]}>
+          <Feather name="arrow-up" size={22} color={colors.foreground} />
+          <Text style={[s.bold, fg, { fontSize: size - 1, textAlign: 'center' }]}>
+            Tap a movement to log a set
+          </Text>
+        </View>
         <View style={[s.row, { marginTop: 16, marginBottom: 9 }]}>
           <Text style={[s.heading, fg]}>TODAY</Text>
           <Text style={[s.bold, muted, { fontSize: 16 }]}>{setCountLabel(today.length)}</Text>
